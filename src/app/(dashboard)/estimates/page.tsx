@@ -1,9 +1,11 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { Button } from '@/components/ui/button';
 import { Modal } from '@/components/ui/modal';
 import { Badge } from '@/components/ui/badge';
+import { useAuth } from '@/context/AuthContext';
+import { apiRequest } from '@/lib/api';
 import {
   FileText,
   DollarSign,
@@ -31,6 +33,10 @@ import {
   Wrench,
   Zap,
   Flame,
+  Sun,
+  Loader2,
+  Building2,
+  Hammer,
 } from 'lucide-react';
 
 export type ProposalStatus = 'ALL' | 'DRAFT' | 'SENT' | 'VIEWED' | 'ACCEPTED' | 'DECLINED' | 'EXPIRED';
@@ -47,623 +53,305 @@ export interface TierOption {
 
 export interface Proposal {
   id: string;
-  estimateNumber: string; // e.g. "EST-2208"
+  estimateNumber: string; // e.g. "EST-2501"
   isDraftedByElijah?: boolean;
+  customerId?: string | null;
   customerName: string;
-  customerPhone: string;
-  serviceAddress: string;
-  tradeType: 'HVAC' | 'ELECTRICAL' | 'PLUMBING';
+  customerPhone?: string | null;
+  serviceAddress?: string | null;
+  tradeCategory?: string;
+  tradeType?: string;
   title: string;
   amount: number;
   status: 'DRAFT' | 'SENT' | 'VIEWED' | 'ACCEPTED' | 'DECLINED' | 'EXPIRED';
-  repName: string;
+  repName?: string | null;
   followUpStatus?: {
     isActive: boolean;
-    nextStep?: string; // e.g. "Next email Sun, Oct 18"
+    nextStep?: string;
     viewsCount?: number;
   };
-  createdDateText: string;
+  createdDateText?: string;
+  createdAt?: string;
   selectedTierIndex?: number;
-  grossMarginPct?: number;
-  sentDateText: string;
-  expiryText: string;
+  grossMarginPct?: number | null;
+  sentDateText?: string;
+  expiryText?: string;
   hasTiers?: boolean;
-  tiers?: TierOption[];
-  scopeItems?: string[];
-  notes?: string;
+  tiers?: TierOption[] | null;
+  scopeItems?: string[] | null;
+  notes?: string | null;
+  customer?: {
+    id: string;
+    name: string;
+    phone?: string | null;
+    address?: string | null;
+    city?: string | null;
+    state?: string | null;
+  } | null;
 }
 
-const INITIAL_PROPOSALS: Proposal[] = [
-  {
-    id: 'est-2208',
-    estimateNumber: 'EST-2208',
-    isDraftedByElijah: true,
-    customerName: 'Linda Parker',
-    customerPhone: '(602) 555-0199',
-    serviceAddress: '100 N Central Ave, Phoenix, AZ 85004',
-    tradeType: 'HVAC',
-    title: 'Heat pump system replacement',
-    amount: 14500,
-    status: 'DRAFT',
-    repName: 'Jessica Thompson',
-    createdDateText: 'Mon, Oct 12',
-    selectedTierIndex: 2,
-    grossMarginPct: 41.0,
-    sentDateText: 'Auto-drafted by Elijah from dispatch diagnostic',
-    expiryText: 'Valid for 14 days after send',
-    hasTiers: true,
-    scopeItems: [
-      'Removal & environmentally safe disposal of existing 12-year HVAC unit',
-      'Installation of high-efficiency multi-stage heat pump system',
-      'New digital programmable thermostat & Wi-Fi gateway configuration',
-      'Supply plenum modification & vibration dampening pad installation',
-      'Complete nitrogen pressure test, evacuation, and manufacturer refrigerant charge',
-      'City permit procurement and final inspection sign-off',
-    ],
-    tiers: [
-      {
-        name: 'Good',
-        label: 'Trane XR14 Single Stage 14.3 SEER2',
-        price: 9200,
-        monthlyEstimate: 105,
-        warrantyYears: '10-Yr Compressor · 5-Yr Parts',
-        features: ['Climatuff compressor reliability', 'Spine Fin all-aluminum outdoor coil', 'Standard digital thermostat'],
-      },
-      {
-        name: 'Better',
-        label: 'Trane XR16 Two-Stage High-Efficiency System',
-        price: 12800,
-        monthlyEstimate: 145,
-        warrantyYears: '10-Yr Parts · 3-Yr Labor',
-        isRecommended: true,
-        features: ['Two stages of cooling for desert summer peaks', 'Weatherguard fasteners & zinc-coated base', 'Nexia smart diagnostics integration'],
-      },
-      {
-        name: 'Best',
-        label: 'Trane XV18 TruComfort Variable Speed Inverter',
-        price: 14500,
-        monthlyEstimate: 168,
-        warrantyYears: '12-Yr Compressor · 10-Yr Parts · 5-Yr Labor',
-        features: ['750 levels of automatic speed modulation', 'CleanEffects electronic air cleaner included', 'Near-silent operation even in 115°F heat'],
-      },
-    ],
-  },
-  {
-    id: 'est-1041',
-    estimateNumber: 'EST-1041',
-    isDraftedByElijah: true,
-    customerName: 'Carl Jensen',
-    customerPhone: '(480) 555-0144',
-    serviceAddress: '1725 E Camelback Rd, Phoenix, AZ 85016',
-    tradeType: 'HVAC',
-    title: 'Carrier 5-Ton Comfort 14 Heat Pump Replacement',
-    amount: 11250,
-    status: 'VIEWED',
-    repName: 'Jessica Thompson',
-    followUpStatus: {
-      isActive: true,
-      nextStep: 'Next SMS in 2 days',
-      viewsCount: 3,
-    },
-    createdDateText: 'Sun, Oct 11',
-    selectedTierIndex: 1,
-    grossMarginPct: 38.5,
-    sentDateText: 'Sent 2h ago via SMS',
-    expiryText: 'Valid for 7 days',
-    hasTiers: true,
-    scopeItems: [
-      'Complete disconnect & removal of aging rooftop split system',
-      'Installation of Carrier Performance 16 SEER2 heat pump system',
-      'Smart Ecobee thermostat installation & customer mobile app pairing',
-      'Duct seal verification and airflow balancing across all registers',
-      '10-Year parts and 2-year labor comprehensive warranty',
-    ],
-    tiers: [
-      {
-        name: 'Good',
-        label: 'Carrier 14.3 SEER2 Standard Single Stage',
-        price: 8400,
-        monthlyEstimate: 98,
-        warrantyYears: '10-Yr Parts · 1-Yr Labor',
-        features: ['Standard single-stage scroll compressor', 'Quiet acoustic top grill (72 dBA)', 'Programmable digital thermostat'],
-      },
-      {
-        name: 'Better',
-        label: 'Carrier Performance 16 SEER2 Two-Stage Heat Pump',
-        price: 11250,
-        monthlyEstimate: 129,
-        warrantyYears: '10-Yr Parts · 2-Yr Labor',
-        isRecommended: true,
-        features: ['Two-stage compressor for lower bills', 'Variable speed blower motor', 'Smart Wi-Fi Ecobee thermostat included'],
-      },
-      {
-        name: 'Best',
-        label: 'Carrier Infinity 18 SEER2 Variable-Speed Inverter',
-        price: 14500,
-        monthlyEstimate: 168,
-        warrantyYears: '10-Yr Parts · 5-Yr Labor',
-        features: ['Ultra-efficient inverter system', 'Whisper-quiet operation as low as 58 dBA', 'Infinity Smart Control'],
-      },
-    ],
-  },
-  {
-    id: 'est-2441',
-    estimateNumber: 'EST-2441',
-    customerName: 'Carlos Hill',
-    customerPhone: '(602) 555-0122',
-    serviceAddress: '3810 E Thomas Rd, Phoenix, AZ 85018',
-    tradeType: 'ELECTRICAL',
-    title: 'Electrical upgrade & subpanel addition',
-    amount: 1650,
-    status: 'ACCEPTED',
-    repName: 'Daniel Reed',
-    createdDateText: 'Fri, Oct 9',
-    selectedTierIndex: 0,
-    grossMarginPct: 45.0,
-    sentDateText: 'Digitally signed Oct 9',
-    expiryText: 'Accepted',
-    hasTiers: false,
-    scopeItems: [
-      'Install Square D QO 100A dedicated subpanel in detached garage/workshop',
-      'Surface-mounted EMT conduit run from main service panel',
-      'Dual 50-amp heavy duty branch circuits for welder and high-draw tools',
-      'Dual-function AFCI/GFCI circuit breaker protection according to NEC code',
-      'Municipal electrical inspection and permit sign-off',
-    ],
-  },
-  {
-    id: 'est-2211',
-    estimateNumber: 'EST-2211',
-    customerName: 'Ellen Fischer',
-    customerPhone: '(480) 555-0811',
-    serviceAddress: '8830 E Desert Cove Ave, Scottsdale, AZ 85260',
-    tradeType: 'PLUMBING',
-    title: 'Tankless water heater replacement',
-    amount: 4900,
-    status: 'SENT',
-    repName: 'Daniel Reed',
-    followUpStatus: {
-      isActive: true,
-      nextStep: 'Next email Sun, Oct 18',
-      viewsCount: 1,
-    },
-    createdDateText: 'Thu, Oct 8',
-    selectedTierIndex: 1,
-    grossMarginPct: 42.0,
-    sentDateText: 'Sent Thu, Oct 8 via SMS & Email',
-    expiryText: 'Valid for 14 days',
-    hasTiers: true,
-    scopeItems: [
-      'Drain, disconnect, and haul away leaking 50-gallon tank water heater',
-      'Supply and install Navien NPE-240A2 condensing tankless unit (11.2 GPM)',
-      'Run new 2-inch PVC intake and exhaust venting through exterior wall',
-      'Upgrade gas line feed to high-flow 3/4" with dedicated gas shutoff valve',
-      'Install built-in recirculation loop for on-demand instant hot water',
-    ],
-    tiers: [
-      {
-        name: 'Good',
-        label: 'Navien NPE-180A2 Standard Condensing Unit',
-        price: 3800,
-        monthlyEstimate: 55,
-        warrantyYears: '15-Yr Heat Exchanger · 5-Yr Parts',
-        features: ['Endless hot water up to 8.4 GPM', 'Dual stainless steel heat exchangers', 'Standard digital controller'],
-      },
-      {
-        name: 'Better',
-        label: 'Navien NPE-240A2 High-Flow with Built-in Recirculation',
-        price: 4900,
-        monthlyEstimate: 68,
-        warrantyYears: '15-Yr Heat Exchanger · 5-Yr Parts · 3-Yr Labor',
-        isRecommended: true,
-        features: ['ComfortFlow recirc pump for instant hot water', 'High capacity 11.2 GPM', 'NaviLink Wi-Fi phone monitoring'],
-      },
-      {
-        name: 'Best',
-        label: 'Navien NPE-240A2 + Whole-House Scale Prevention System',
-        price: 6400,
-        monthlyEstimate: 85,
-        warrantyYears: 'Lifetime Scale Guard · 15-Yr Exchanger',
-        features: ['Includes PeakFlow anti-scale cartridge system', 'Protects against desert calcium buildup', 'Full bypass isolation valves'],
-      },
-    ],
-  },
-  {
-    id: 'est-2205',
-    estimateNumber: 'EST-2205',
-    isDraftedByElijah: true,
-    customerName: 'Ray Okafor',
-    customerPhone: '(480) 555-0144',
-    serviceAddress: '1725 E Camelback Rd, Phoenix, AZ 85016',
-    tradeType: 'HVAC',
-    title: 'HVAC system replacement',
-    amount: 14895,
-    status: 'ACCEPTED',
-    repName: 'Daniel Reed',
-    createdDateText: 'Wed, Oct 7',
-    selectedTierIndex: 1,
-    grossMarginPct: 39.0,
-    sentDateText: 'Accepted & promoted to Project PRJ-302',
-    expiryText: 'Converted to Install',
-    hasTiers: false,
-    scopeItems: [
-      'Complete teardown of failed compressor unit and evaporator coil',
-      'Installation of Lennox Elite 16 SEER2 high-efficiency heat pump system',
-      'Dual-stage cooling configuration with QuietZone acoustic dampening',
-      'Full electrical whip and disconnect box replacement',
-      '10-Year parts and labor guarantee',
-    ],
-  },
-  {
-    id: 'est-2421',
-    estimateNumber: 'EST-2421',
-    customerName: 'Deborah Cruz',
-    customerPhone: '(602) 555-4499',
-    serviceAddress: '2411 W Glendale Ave, Phoenix, AZ 85021',
-    tradeType: 'ELECTRICAL',
-    title: 'Electrical upgrade & meter socket replacement',
-    amount: 2100,
-    status: 'EXPIRED',
-    repName: 'Marco Diaz',
-    createdDateText: 'Wed, Oct 7',
-    selectedTierIndex: 0,
-    grossMarginPct: 40.0,
-    sentDateText: 'Sent Sep 23 (Expired)',
-    expiryText: 'Expired',
-    hasTiers: false,
-    scopeItems: [
-      'Replace weatherhead, mast riser conduit, and meter enclosure',
-      'Coordinate scheduled power disconnect and re-energization with APS utility',
-      'Install heavy-duty copper grounding electrode system and bonding jumper',
-    ],
-  },
-  {
-    id: 'est-2462',
-    estimateNumber: 'EST-2462',
-    customerName: 'Sharon Diaz',
-    customerPhone: '(480) 555-9191',
-    serviceAddress: '512 N 44th St, Phoenix, AZ 85008',
-    tradeType: 'HVAC',
-    title: 'HVAC system replacement',
-    amount: 14895,
-    status: 'ACCEPTED',
-    repName: 'Daniel Reed',
-    createdDateText: 'Tue, Oct 6',
-    selectedTierIndex: 1,
-    grossMarginPct: 40.5,
-    sentDateText: 'Signed Oct 6',
-    expiryText: 'Accepted',
-    hasTiers: false,
-    scopeItems: [
-      'Replace aging package unit on roof curb with new Carrier Performance unit',
-      'Crane hoist and secure rigging to rooftop mounting curb',
-      'New supply/return curb transition duct adaptors and weatherproof flashing',
-    ],
-  },
-  {
-    id: 'est-2460',
-    estimateNumber: 'EST-2460',
-    customerName: 'Scottsdale Bistro',
-    customerPhone: '(480) 555-3344',
-    serviceAddress: '7114 E Stetson Dr, Scottsdale, AZ 85251',
-    tradeType: 'PLUMBING',
-    title: 'Commercial water heater replacement',
-    amount: 2450,
-    status: 'ACCEPTED',
-    repName: 'Jessica Thompson',
-    createdDateText: 'Mon, Oct 5',
-    selectedTierIndex: 0,
-    grossMarginPct: 44.0,
-    sentDateText: 'Accepted Oct 5',
-    expiryText: 'Accepted',
-    hasTiers: false,
-    scopeItems: [
-      'Commercial 50-Gal gas water heater emergency swap for restaurant kitchen',
-      'Heavy-duty commercial anode rod and brass drain valve installation',
-      'Gas connection flex line replacement and bubble leak testing',
-    ],
-  },
-  {
-    id: 'est-2443',
-    estimateNumber: 'EST-2443',
-    customerName: 'Eric Taylor',
-    customerPhone: '(602) 555-7711',
-    serviceAddress: '1420 W Bethany Home Rd, Phoenix, AZ 85013',
-    tradeType: 'ELECTRICAL',
-    title: 'Main breaker panel replacement',
-    amount: 1650,
-    status: 'ACCEPTED',
-    repName: 'Daniel Reed',
-    createdDateText: 'Thu, Oct 1',
-    selectedTierIndex: 0,
-    grossMarginPct: 43.0,
-    sentDateText: 'Accepted Oct 1',
-    expiryText: 'Accepted',
-    hasTiers: false,
-    scopeItems: [
-      '100A main service panel changeout with Square D QO breaker center',
-      'Relabel all branch circuits and balance load across phases',
-      'Install whole-home surge protector in panel',
-    ],
-  },
-  {
-    id: 'est-2450',
-    estimateNumber: 'EST-2450',
-    customerName: 'Tyler Wright',
-    customerPhone: '(480) 555-8833',
-    serviceAddress: '3104 E Shea Blvd, Phoenix, AZ 85028',
-    tradeType: 'PLUMBING',
-    title: 'Water heater replacement',
-    amount: 3200,
-    status: 'EXPIRED',
-    repName: 'Daniel Reed',
-    createdDateText: 'Wed, Sep 30',
-    selectedTierIndex: 0,
-    grossMarginPct: 38.0,
-    sentDateText: 'Expired Sep 30',
-    expiryText: 'Expired',
-    hasTiers: false,
-    scopeItems: [
-      '50-Gallon electric water heater replacement with expansion tank',
-      'New brass ball valve shutoff and braided stainless water flex lines',
-      'Safety pan and drain pipe plumbed to exterior',
-    ],
-  },
-  {
-    id: 'est-2440',
-    estimateNumber: 'EST-2440',
-    customerName: 'Brian Lopez',
-    customerPhone: '(602) 555-6622',
-    serviceAddress: '7822 N 12th St, Phoenix, AZ 85020',
-    tradeType: 'PLUMBING',
-    title: 'Water heater replacement',
-    amount: 3200,
-    status: 'SENT',
-    repName: 'Jessica Thompson',
-    followUpStatus: {
-      isActive: true,
-      nextStep: 'Next SMS tomorrow',
-      viewsCount: 2,
-    },
-    createdDateText: 'Wed, Sep 30',
-    selectedTierIndex: 0,
-    grossMarginPct: 39.0,
-    sentDateText: 'Sent via SMS Sep 30',
-    expiryText: 'Valid for 7 days',
-    hasTiers: false,
-    scopeItems: [
-      '50-Gallon atmospheric gas water heater with Bradford White Defender system',
-      'New thermostatic mixing valve to prevent scalding',
-      'Gas valve replacement and chimney draft test verification',
-    ],
-  },
-  {
-    id: 'est-2444',
-    estimateNumber: 'EST-2444',
-    customerName: 'Luis White',
-    customerPhone: '(480) 555-1100',
-    serviceAddress: '4401 E Greenway Rd, Phoenix, AZ 85032',
-    tradeType: 'HVAC',
-    title: 'HVAC system replacement',
-    amount: 19750,
-    status: 'ACCEPTED',
-    repName: 'Marco Diaz',
-    createdDateText: 'Mon, Sep 28',
-    selectedTierIndex: 2,
-    grossMarginPct: 43.5,
-    sentDateText: 'Accepted Sep 28',
-    expiryText: 'Accepted',
-    hasTiers: false,
-    scopeItems: [
-      'Install Trane 4-Ton Variable Speed Inverter Dual Fuel System',
-      'High-efficiency gas furnace paired with variable heat pump',
-      'New media air filter cabinet and high-MERV filter rack',
-    ],
-  },
-  {
-    id: 'est-2409',
-    estimateNumber: 'EST-2409',
-    customerName: 'Canyon Ridge Offices',
-    customerPhone: '(602) 555-9000',
-    serviceAddress: '9200 N 7th Ave, Phoenix, AZ 85021',
-    tradeType: 'ELECTRICAL',
-    title: 'Commercial lighting retrofit & panel service',
-    amount: 2100,
-    status: 'ACCEPTED',
-    repName: 'Tara Quinn',
-    createdDateText: 'Sun, Sep 27',
-    selectedTierIndex: 0,
-    grossMarginPct: 42.0,
-    sentDateText: 'Accepted Sep 27',
-    expiryText: 'Accepted',
-    hasTiers: false,
-    scopeItems: [
-      'Commercial LED fixture retrofit across primary conference room and corridors',
-      'New commercial grade breakers and circuit verification',
-    ],
-  },
-  {
-    id: 'est-2402',
-    estimateNumber: 'EST-2402',
-    customerName: 'Susan Lewis',
-    customerPhone: '(480) 555-5511',
-    serviceAddress: '6801 E Thomas Rd, Scottsdale, AZ 85251',
-    tradeType: 'PLUMBING',
-    title: 'Tankless water heater installation',
-    amount: 4900,
-    status: 'ACCEPTED',
-    repName: 'Daniel Reed',
-    createdDateText: 'Wed, Sep 23',
-    selectedTierIndex: 1,
-    grossMarginPct: 41.0,
-    sentDateText: 'Accepted Sep 23',
-    expiryText: 'Accepted',
-    hasTiers: false,
-    scopeItems: [
-      'Install Navien NPE-240A2 recirculating tankless water heater',
-      'Direct vent piping through exterior stucco wall',
-      'Hard water scale prevention cartridge filter included',
-    ],
-  },
-];
+interface PipelineMetrics {
+  openPipelineValue: number;
+  acceptedValue: number;
+  activeFollowUpsCount: number;
+  counts: Record<string, number>;
+}
+
+interface CustomerOption {
+  id: string;
+  name: string;
+  phone?: string | null;
+  address?: string | null;
+  city?: string | null;
+}
+
+const COMMON_TRADES = ['HVAC', 'Electrical', 'Plumbing', 'Roofing', 'Solar', 'General'];
 
 export default function EstimatesPage() {
-  const [proposals, setProposals] = useState<Proposal[]>(INITIAL_PROPOSALS);
+  const { user } = useAuth();
+
+  // Role Auth Check: Only owner, office_manager, or sales_estimator can create estimates
+  const userRoleSlug = (user?.role?.slug || '').toLowerCase();
+  const canCreateProposal =
+    ['owner', 'business_owner', 'office_manager', 'sales_estimator'].includes(userRoleSlug) ||
+    user?.role?.permissions?.includes('edit_estimates') ||
+    user?.role?.permissions?.includes('create_estimates');
+
+  // Estimates list and metrics (NO DUMMY DATA)
+  const [proposals, setProposals] = useState<Proposal[]>([]);
+  const [metrics, setMetrics] = useState<PipelineMetrics | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState<ProposalStatus>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
 
-  // Active Proposal Modal
+  // Active Proposal Preview Drawer
   const [activeProposal, setActiveProposal] = useState<Proposal | null>(null);
-  const [activeModalTab, setActiveModalTab] = useState<'STANDARD' | 'TIERS'>('STANDARD');
-  const [selectedTierInPreview, setSelectedTierInPreview] = useState<number>(0);
   const [isSendingSms, setIsSendingSms] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
-  // New Estimate Creation Modal
+  // New Estimate Creation Modal State
   const [isCreateOpen, setIsCreateOpen] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [customerList, setCustomerList] = useState<CustomerOption[]>([]);
+  const [selectedCustomerId, setSelectedCustomerId] = useState<string>('');
   const [newCustName, setNewCustName] = useState('');
   const [newCustPhone, setNewCustPhone] = useState('');
-  const [newTrade, setNewTrade] = useState<'HVAC' | 'ELECTRICAL' | 'PLUMBING'>('HVAC');
+  const [newCustAddress, setNewCustAddress] = useState('');
+  const [newTrade, setNewTrade] = useState('HVAC');
   const [newTitle, setNewTitle] = useState('');
+  const [newScopeText, setNewScopeText] = useState('');
   const [newAmount, setNewAmount] = useState('2450');
-  const [enableTiers, setEnableTiers] = useState(false);
 
-  // Filter Counts
-  const countAll = proposals.length;
-  const countDraft = proposals.filter((p) => p.status === 'DRAFT').length;
-  const countSent = proposals.filter((p) => p.status === 'SENT').length;
-  const countViewed = proposals.filter((p) => p.status === 'VIEWED').length;
-  const countAccepted = proposals.filter((p) => p.status === 'ACCEPTED').length;
-  const countDeclined = proposals.filter((p) => p.status === 'DECLINED').length;
-  const countExpired = proposals.filter((p) => p.status === 'EXPIRED').length;
+  // Load estimates & metrics from backend
+  const fetchEstimates = useCallback(async () => {
+    try {
+      setIsLoading(true);
+      const queryParams = new URLSearchParams();
+      if (statusFilter !== 'ALL') {
+        queryParams.set('status', statusFilter);
+      }
+      if (searchQuery.trim()) {
+        queryParams.set('search', searchQuery.trim());
+      }
 
-  // Filtered Proposals
-  const filteredProposals = proposals.filter((p) => {
-    if (statusFilter !== 'ALL' && p.status !== statusFilter) return false;
-    if (searchQuery.trim()) {
-      const q = searchQuery.toLowerCase();
-      return (
-        p.estimateNumber.toLowerCase().includes(q) ||
-        p.customerName.toLowerCase().includes(q) ||
-        p.title.toLowerCase().includes(q) ||
-        p.repName.toLowerCase().includes(q) ||
-        p.serviceAddress.toLowerCase().includes(q)
+      const queryString = queryParams.toString() ? `?${queryParams.toString()}` : '';
+      const data = await apiRequest<{ estimates: Proposal[]; metrics: PipelineMetrics }>(
+        `/estimates${queryString}`
       );
+
+      setProposals(data.estimates || []);
+      setMetrics(data.metrics || null);
+    } catch (err: any) {
+      console.error('Failed to load estimates:', err);
+    } finally {
+      setIsLoading(false);
     }
-    return true;
-  });
+  }, [statusFilter, searchQuery]);
 
-  // KPI Calculations
-  const openPipelineValue = proposals
-    .filter((p) => p.status === 'DRAFT' || p.status === 'SENT' || p.status === 'VIEWED')
-    .reduce((sum, p) => sum + p.amount, 0);
+  // Load initial estimates
+  useEffect(() => {
+    fetchEstimates();
+  }, [fetchEstimates]);
 
-  const acceptedValue = proposals
-    .filter((p) => p.status === 'ACCEPTED')
-    .reduce((sum, p) => sum + p.amount, 0);
+  // Load existing customers for quick autocomplete in proposal modal
+  useEffect(() => {
+    if (canCreateProposal) {
+      apiRequest<CustomerOption[]>('/customers')
+        .then((data) => {
+          if (Array.isArray(data)) {
+            setCustomerList(data);
+          }
+        })
+        .catch(() => {});
+    }
+  }, [canCreateProposal]);
 
-  const activeFollowUpsCount = proposals.filter((p) => p.followUpStatus?.isActive).length;
+  // Handle customer selection from autocomplete / datalist
+  const handleCustomerSelect = (name: string) => {
+    setNewCustName(name);
+    const matched = customerList.find(
+      (c) => c.name.toLowerCase() === name.toLowerCase()
+    );
+    if (matched) {
+      setSelectedCustomerId(matched.id);
+      if (matched.phone) setNewCustPhone(matched.phone);
+      if (matched.address) {
+        setNewCustAddress(`${matched.address}${matched.city ? `, ${matched.city}` : ''}`);
+      }
+    } else {
+      setSelectedCustomerId('');
+    }
+  };
+
+  // Helper to get trade display name & icon
+  const getTradeInfo = (trade?: string) => {
+    const t = (trade || 'General').toUpperCase();
+    if (t.includes('HVAC') || t.includes('HEAT') || t.includes('COOL') || t.includes('AC')) {
+      return { name: trade || 'HVAC', icon: <Flame className="w-3 h-3 text-amber-400" /> };
+    }
+    if (t.includes('ELECT') || t.includes('POWER') || t.includes('WIRE')) {
+      return { name: trade || 'Electrical', icon: <Zap className="w-3 h-3 text-cyan-400" /> };
+    }
+    if (t.includes('PLUMB') || t.includes('PIPE') || t.includes('DRAIN') || t.includes('WATER')) {
+      return { name: trade || 'Plumbing', icon: <Wrench className="w-3 h-3 text-blue-400" /> };
+    }
+    if (t.includes('ROOF')) {
+      return { name: trade || 'Roofing', icon: <Layers className="w-3 h-3 text-orange-400" /> };
+    }
+    if (t.includes('SOLAR')) {
+      return { name: trade || 'Solar', icon: <Sun className="w-3 h-3 text-yellow-400" /> };
+    }
+    return { name: trade || 'General', icon: <Hammer className="w-3 h-3 text-muted-foreground" /> };
+  };
 
   // Quick SMS Follow-Up Trigger
   const handleSendReminder = (p: Proposal) => {
     setIsSendingSms(true);
     setTimeout(() => {
       setIsSendingSms(false);
-      setToastMessage(`Automated proposal link sent to ${p.customerName} via SMS (${p.customerPhone})`);
+      setToastMessage(`Automated proposal link sent to ${p.customerName} via SMS (${p.customerPhone || 'phone'})`);
       setTimeout(() => setToastMessage(null), 4000);
     }, 400);
   };
 
-  // Simulate Digital Customer Acceptance
-  const handleSimulateSign = (proposalId: string) => {
-    setProposals((prev) =>
-      prev.map((p) => (p.id === proposalId ? { ...p, status: 'ACCEPTED', sentDateText: 'Digitally accepted just now' } : p))
-    );
-    if (activeProposal && activeProposal.id === proposalId) {
-      setActiveProposal((prev) => (prev ? { ...prev, status: 'ACCEPTED', sentDateText: 'Digitally accepted just now' } : null));
+  // Send Estimate via API
+  const handleSendEstimate = async (proposalId: string) => {
+    try {
+      await apiRequest<Proposal>(`/estimates/${proposalId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status: 'SENT' }),
+      });
+      await fetchEstimates();
+      if (activeProposal && activeProposal.id === proposalId) {
+        setActiveProposal((prev) => (prev ? { ...prev, status: 'SENT', sentDateText: 'Sent just now via SMS & Email' } : null));
+      }
+      setToastMessage('Estimate sent to customer with e-sign link!');
+      setTimeout(() => setToastMessage(null), 4000);
+    } catch (err: any) {
+      setToastMessage(`Error sending estimate: ${err.message || 'Failed'}`);
+      setTimeout(() => setToastMessage(null), 4000);
     }
-    setToastMessage('🎉 Proposal accepted! Work order generated and scheduled for dispatch.');
-    setTimeout(() => setToastMessage(null), 4000);
   };
 
-  // Send Estimate
-  const handleSendEstimate = (proposalId: string) => {
-    setProposals((prev) =>
-      prev.map((p) => (p.id === proposalId ? { ...p, status: 'SENT', sentDateText: 'Sent just now via SMS & Email' } : p))
-    );
-    if (activeProposal && activeProposal.id === proposalId) {
-      setActiveProposal((prev) => (prev ? { ...prev, status: 'SENT', sentDateText: 'Sent just now via SMS & Email' } : null));
+  // Simulate Digital Customer Acceptance via API
+  const handleSimulateSign = async (proposalId: string) => {
+    try {
+      await apiRequest<Proposal>(`/estimates/${proposalId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status: 'ACCEPTED' }),
+      });
+      await fetchEstimates();
+      if (activeProposal && activeProposal.id === proposalId) {
+        setActiveProposal((prev) => (prev ? { ...prev, status: 'ACCEPTED', sentDateText: 'Digitally accepted just now' } : null));
+      }
+      setToastMessage('🎉 Proposal accepted! Work order generated and scheduled for dispatch.');
+      setTimeout(() => setToastMessage(null), 4000);
+    } catch (err: any) {
+      setToastMessage(`Error accepting estimate: ${err.message || 'Failed'}`);
+      setTimeout(() => setToastMessage(null), 4000);
     }
-    setToastMessage('Estimate sent to customer with e-sign link!');
-    setTimeout(() => setToastMessage(null), 4000);
   };
 
-  // Handle Create New Estimate
-  const handleCreateSubmit = (e: React.FormEvent) => {
+  // Handle Create New Estimate Submit
+  const handleCreateSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newCustName || !newTitle) return;
+    if (!canCreateProposal) {
+      setToastMessage('Unauthorized: You do not have permission to draft estimates.');
+      return;
+    }
+    if (!newCustName.trim() || !newTitle.trim()) return;
 
-    const parsedAmount = parseFloat(newAmount) || 2450;
-    const newEstNum = `EST-${2500 + proposals.length}`;
+    try {
+      setIsSubmitting(true);
+      const parsedAmount = parseFloat(newAmount) || 2450;
+      const tradeCategory = newTrade.trim() || 'General';
 
-    const newProposal: Proposal = {
-      id: `est-${Date.now()}`,
-      estimateNumber: newEstNum,
-      isDraftedByElijah: false,
-      customerName: newCustName,
-      customerPhone: newCustPhone || '(602) 555-0100',
-      serviceAddress: 'Phoenix Metro Area, AZ',
-      tradeType: newTrade,
-      title: newTitle,
-      amount: parsedAmount,
-      status: 'DRAFT',
-      repName: 'Daniel Reed',
-      createdDateText: 'Today',
-      sentDateText: 'Drafted just now',
-      expiryText: 'Valid for 14 days',
-      hasTiers: enableTiers,
-      scopeItems: [
-        `Complete service and materials for ${newTitle}`,
-        'Safety compliance check and standard trade permits',
-        'Clean work area guarantee and disposal of replaced parts',
-        'Standard 1-year workmanship warranty included',
-      ],
-      tiers: enableTiers
-        ? [
-            {
-              name: 'Good',
-              label: `${newTitle} — Standard`,
-              price: Math.round(parsedAmount * 0.85),
-              monthlyEstimate: Math.round((parsedAmount * 0.85) / 48),
-              features: ['Standard system components', 'Standard 1-year warranty'],
-            },
-            {
-              name: 'Better',
-              label: `${newTitle} — High Efficiency`,
-              price: parsedAmount,
-              monthlyEstimate: Math.round(parsedAmount / 48),
-              isRecommended: true,
-              features: ['Upgraded energy efficiency rating', 'Extended 3-year warranty'],
-            },
-            {
-              name: 'Best',
-              label: `${newTitle} — Premium`,
-              price: Math.round(parsedAmount * 1.3),
-              monthlyEstimate: Math.round((parsedAmount * 1.3) / 48),
-              features: ['Top-tier equipment and quiet acoustics', '10-year comprehensive warranty'],
-            },
-          ]
-        : undefined,
-    };
+      // Parse custom scope items entered by user or fallback to clean work items
+      let scopeItems: string[] = [];
+      if (newScopeText.trim()) {
+        scopeItems = newScopeText
+          .split('\n')
+          .map((s) => s.trim())
+          .filter(Boolean);
+      }
+      if (scopeItems.length === 0) {
+        scopeItems = [
+          `Complete service and materials for ${newTitle.trim()}`,
+          'Professional installation and safety compliance verification',
+          'Standard workmanship guarantee and clean site disposal included',
+        ];
+      }
 
-    setProposals([newProposal, ...proposals]);
-    setIsCreateOpen(false);
-    setNewCustName('');
-    setNewCustPhone('');
-    setNewTitle('');
-    setEnableTiers(false);
-    setToastMessage(`Created new estimate ${newEstNum}`);
-    setTimeout(() => setToastMessage(null), 4000);
+      const newEst = await apiRequest<Proposal>('/estimates', {
+        method: 'POST',
+        body: JSON.stringify({
+          customerId: selectedCustomerId || undefined,
+          customerName: newCustName.trim(),
+          customerPhone: newCustPhone.trim() || undefined,
+          serviceAddress: newCustAddress.trim() || undefined,
+          tradeCategory,
+          title: newTitle.trim(),
+          amount: parsedAmount,
+          scopeItems,
+          repName: user?.name || 'Staff Estimator',
+        }),
+      });
+
+      // Refresh list & metrics
+      await fetchEstimates();
+
+      setIsCreateOpen(false);
+      setSelectedCustomerId('');
+      setNewCustName('');
+      setNewCustPhone('');
+      setNewCustAddress('');
+      setNewTitle('');
+      setNewScopeText('');
+      setNewTrade('HVAC');
+      setNewAmount('2450');
+
+      setToastMessage(`Created new estimate ${newEst.estimateNumber || 'successfully'}`);
+      setTimeout(() => setToastMessage(null), 4000);
+    } catch (err: any) {
+      setToastMessage(`Failed to create estimate: ${err.message || 'Server error'}`);
+      setTimeout(() => setToastMessage(null), 4000);
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  // Metrics from backend or fallback to computed
+  const openPipelineValue = metrics?.openPipelineValue ?? 0;
+  const acceptedValue = metrics?.acceptedValue ?? 0;
+  const activeFollowUpsCount = metrics?.activeFollowUpsCount ?? 0;
+  const counts = metrics?.counts || {
+    ALL: proposals.length,
+    DRAFT: 0,
+    SENT: 0,
+    VIEWED: 0,
+    ACCEPTED: 0,
+    DECLINED: 0,
+    EXPIRED: 0,
   };
 
   return (
@@ -688,15 +376,18 @@ export default function EstimatesPage() {
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
-          <Button
-            onClick={() => setIsCreateOpen(true)}
-            className="bg-primary hover:bg-primary/90 text-primary-foreground font-semibold px-4 py-2 rounded-lg text-sm shadow-sm flex items-center gap-2"
-          >
-            <Plus className="w-4 h-4" />
-            New estimate
-          </Button>
-        </div>
+        {/* Role-Protected Button: Only authorized roles see the + New estimate button */}
+        {canCreateProposal && (
+          <div className="flex items-center gap-3">
+            <Button
+              onClick={() => setIsCreateOpen(true)}
+              className="bg-primary hover:bg-primary/90 text-primary-foreground font-semibold px-4 py-2 rounded-lg text-sm shadow-sm flex items-center gap-2"
+            >
+              <Plus className="w-4 h-4" />
+              New estimate
+            </Button>
+          </div>
+        )}
       </div>
 
       {/* High-Level Overview Cards */}
@@ -704,9 +395,11 @@ export default function EstimatesPage() {
         <div className="bg-surface/80 border border-border/70 rounded-xl p-4 flex items-center justify-between">
           <div>
             <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Open Pipeline</span>
-            <div className="text-2xl font-bold text-foreground mt-1">${openPipelineValue.toLocaleString()}</div>
+            <div className="text-2xl font-bold text-foreground mt-1">
+              ${openPipelineValue.toLocaleString()}
+            </div>
             <p className="text-[11px] text-muted-foreground mt-0.5">
-              {countDraft + countSent + countViewed} active quotes awaiting customer decision
+              {(counts.DRAFT || 0) + (counts.SENT || 0) + (counts.VIEWED || 0)} active quotes awaiting customer decision
             </p>
           </div>
           <div className="p-3 rounded-xl bg-amber-500/10 text-amber-400">
@@ -717,8 +410,12 @@ export default function EstimatesPage() {
         <div className="bg-surface/80 border border-border/70 rounded-xl p-4 flex items-center justify-between">
           <div>
             <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Accepted Quotes</span>
-            <div className="text-2xl font-bold text-emerald-400 mt-1">${acceptedValue.toLocaleString()}</div>
-            <p className="text-[11px] text-muted-foreground mt-0.5">{countAccepted} approved projects booked</p>
+            <div className="text-2xl font-bold text-emerald-400 mt-1">
+              ${acceptedValue.toLocaleString()}
+            </div>
+            <p className="text-[11px] text-muted-foreground mt-0.5">
+              {counts.ACCEPTED || 0} approved projects booked
+            </p>
           </div>
           <div className="p-3 rounded-xl bg-emerald-500/10 text-emerald-400">
             <CheckCircle2 className="w-5 h-5" />
@@ -740,71 +437,28 @@ export default function EstimatesPage() {
       {/* Filter Tabs & Search */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pt-1">
         <div className="flex items-center gap-1.5 overflow-x-auto pb-1 text-xs">
-          <button
-            onClick={() => setStatusFilter('ALL')}
-            className={`px-3 py-1.5 rounded-lg font-medium transition-colors whitespace-nowrap ${
-              statusFilter === 'ALL'
-                ? 'bg-primary text-primary-foreground shadow-sm'
-                : 'bg-surface hover:bg-surface-hover text-muted-foreground hover:text-foreground border border-border/60'
-            }`}
-          >
-            All <span className="opacity-75 ml-1">({countAll})</span>
-          </button>
-
-          <button
-            onClick={() => setStatusFilter('DRAFT')}
-            className={`px-3 py-1.5 rounded-lg font-medium transition-colors whitespace-nowrap ${
-              statusFilter === 'DRAFT'
-                ? 'bg-primary text-primary-foreground shadow-sm'
-                : 'bg-surface hover:bg-surface-hover text-muted-foreground hover:text-foreground border border-border/60'
-            }`}
-          >
-            Draft <span className="opacity-75 ml-1">({countDraft})</span>
-          </button>
-
-          <button
-            onClick={() => setStatusFilter('SENT')}
-            className={`px-3 py-1.5 rounded-lg font-medium transition-colors whitespace-nowrap ${
-              statusFilter === 'SENT'
-                ? 'bg-primary text-primary-foreground shadow-sm'
-                : 'bg-surface hover:bg-surface-hover text-muted-foreground hover:text-foreground border border-border/60'
-            }`}
-          >
-            Sent <span className="opacity-75 ml-1">({countSent})</span>
-          </button>
-
-          <button
-            onClick={() => setStatusFilter('VIEWED')}
-            className={`px-3 py-1.5 rounded-lg font-medium transition-colors whitespace-nowrap ${
-              statusFilter === 'VIEWED'
-                ? 'bg-primary text-primary-foreground shadow-sm'
-                : 'bg-surface hover:bg-surface-hover text-muted-foreground hover:text-foreground border border-border/60'
-            }`}
-          >
-            Viewed <span className="opacity-75 ml-1">({countViewed})</span>
-          </button>
-
-          <button
-            onClick={() => setStatusFilter('ACCEPTED')}
-            className={`px-3 py-1.5 rounded-lg font-medium transition-colors whitespace-nowrap ${
-              statusFilter === 'ACCEPTED'
-                ? 'bg-primary text-primary-foreground shadow-sm'
-                : 'bg-surface hover:bg-surface-hover text-muted-foreground hover:text-foreground border border-border/60'
-            }`}
-          >
-            Accepted <span className="opacity-75 ml-1">({countAccepted})</span>
-          </button>
-
-          <button
-            onClick={() => setStatusFilter('EXPIRED')}
-            className={`px-3 py-1.5 rounded-lg font-medium transition-colors whitespace-nowrap ${
-              statusFilter === 'EXPIRED'
-                ? 'bg-primary text-primary-foreground shadow-sm'
-                : 'bg-surface hover:bg-surface-hover text-muted-foreground hover:text-foreground border border-border/60'
-            }`}
-          >
-            Expired <span className="opacity-75 ml-1">({countExpired})</span>
-          </button>
+          {(
+            [
+              { key: 'ALL', label: 'All', count: counts.ALL || proposals.length },
+              { key: 'DRAFT', label: 'Draft', count: counts.DRAFT || 0 },
+              { key: 'SENT', label: 'Sent', count: counts.SENT || 0 },
+              { key: 'VIEWED', label: 'Viewed', count: counts.VIEWED || 0 },
+              { key: 'ACCEPTED', label: 'Accepted', count: counts.ACCEPTED || 0 },
+              { key: 'EXPIRED', label: 'Expired', count: counts.EXPIRED || 0 },
+            ] as const
+          ).map((tab) => (
+            <button
+              key={tab.key}
+              onClick={() => setStatusFilter(tab.key)}
+              className={`px-3 py-1.5 rounded-lg font-medium transition-colors whitespace-nowrap ${
+                statusFilter === tab.key
+                  ? 'bg-primary text-primary-foreground shadow-sm'
+                  : 'bg-surface hover:bg-surface-hover text-muted-foreground hover:text-foreground border border-border/60'
+              }`}
+            >
+              {tab.label} <span className="opacity-75 ml-1">({tab.count})</span>
+            </button>
+          ))}
         </div>
 
         {/* Search Input */}
@@ -838,23 +492,71 @@ export default function EstimatesPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-border/60">
-              {filteredProposals.length === 0 ? (
+              {isLoading ? (
                 <tr>
-                  <td colSpan={9} className="py-12 text-center text-muted-foreground">
-                    No estimates match the selected filter.
+                  <td colSpan={9} className="py-16 text-center text-muted-foreground">
+                    <div className="flex flex-col items-center justify-center gap-2">
+                      <Loader2 className="w-6 h-6 animate-spin text-primary" />
+                      <span className="text-xs">Loading estimates...</span>
+                    </div>
+                  </td>
+                </tr>
+              ) : proposals.length === 0 ? (
+                <tr>
+                  <td colSpan={9} className="py-16 text-center">
+                    <div className="max-w-md mx-auto flex flex-col items-center justify-center text-center p-4">
+                      <div className="w-12 h-12 rounded-2xl bg-primary/10 border border-primary/20 flex items-center justify-center text-primary mb-3">
+                        <FileText className="w-6 h-6" />
+                      </div>
+                      {counts.ALL > 0 ? (
+                        <>
+                          <h3 className="text-base font-semibold text-foreground">No estimates matching filter</h3>
+                          <p className="text-xs text-muted-foreground mt-1 mb-4">
+                            No quotes match status &quot;{statusFilter}&quot;{searchQuery ? ` or search "${searchQuery}"` : ''}.
+                          </p>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => {
+                              setStatusFilter('ALL');
+                              setSearchQuery('');
+                            }}
+                            className="text-xs"
+                          >
+                            Reset Filter
+                          </Button>
+                        </>
+                      ) : (
+                        <>
+                          <h3 className="text-base font-semibold text-foreground">No estimates or quotes yet</h3>
+                          <p className="text-xs text-muted-foreground mt-1 mb-4">
+                            Draft customer proposals to track open pipelines, send SMS e-sign links, and automate follow-ups.
+                          </p>
+                          {canCreateProposal && (
+                            <Button
+                              onClick={() => setIsCreateOpen(true)}
+                              size="sm"
+                              className="bg-primary text-primary-foreground font-semibold flex items-center gap-1.5"
+                            >
+                              <Plus className="w-4 h-4" />
+                              Create First Estimate
+                            </Button>
+                          )}
+                        </>
+                      )}
+                    </div>
                   </td>
                 </tr>
               ) : (
-                filteredProposals.map((p) => {
+                proposals.map((p) => {
                   const isAwaitingOrSent = p.status === 'SENT' || p.status === 'VIEWED' || p.status === 'DRAFT';
+                  const trade = getTradeInfo(p.tradeCategory || p.tradeType);
+                  const createdDate = p.createdDateText || (p.createdAt ? new Date(p.createdAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : 'Recent');
+
                   return (
                     <tr
                       key={p.id}
-                      onClick={() => {
-                        setActiveProposal(p);
-                        setActiveModalTab('STANDARD');
-                        setSelectedTierInPreview(p.selectedTierIndex || 0);
-                      }}
+                      onClick={() => setActiveProposal(p)}
                       className="hover:bg-surface-hover/50 cursor-pointer transition-colors group"
                     >
                       {/* Estimate Number */}
@@ -874,15 +576,18 @@ export default function EstimatesPage() {
                       <td className="py-3 px-4 font-semibold text-foreground whitespace-nowrap">
                         <div>
                           <div>{p.customerName}</div>
-                          <div className="text-[11px] text-muted-foreground font-normal">{p.customerPhone}</div>
+                          <div className="text-[11px] text-muted-foreground font-normal">
+                            {p.customerPhone || p.customer?.phone || '—'}
+                          </div>
                         </div>
                       </td>
 
-                      {/* Scope Title */}
+                      {/* Scope Title & Trade */}
                       <td className="py-3 px-4 text-muted-foreground max-w-[280px]">
                         <div className="flex items-center gap-1.5">
-                          <span className="text-[10px] font-mono uppercase px-1.5 py-0.5 rounded bg-muted/60 text-muted-foreground shrink-0">
-                            {p.tradeType}
+                          <span className="inline-flex items-center gap-1 text-[10px] font-mono uppercase px-1.5 py-0.5 rounded bg-muted/60 text-muted-foreground shrink-0 border border-border/50">
+                            {trade.icon}
+                            {trade.name}
                           </span>
                           <span className="truncate text-foreground font-medium" title={p.title}>
                             {p.title}
@@ -892,7 +597,7 @@ export default function EstimatesPage() {
 
                       {/* Amount */}
                       <td className="py-3 px-4 font-bold text-foreground whitespace-nowrap text-sm">
-                        ${p.amount.toLocaleString()}
+                        ${Number(p.amount || 0).toLocaleString()}
                       </td>
 
                       {/* Status */}
@@ -930,14 +635,14 @@ export default function EstimatesPage() {
                       </td>
 
                       {/* Rep Name */}
-                      <td className="py-3 px-4 text-muted-foreground whitespace-nowrap">{p.repName}</td>
+                      <td className="py-3 px-4 text-muted-foreground whitespace-nowrap">{p.repName || '—'}</td>
 
                       {/* Follow-up */}
                       <td className="py-3 px-4 whitespace-nowrap">
-                        {p.followUpStatus?.isActive ? (
+                        {p.status === 'SENT' || p.status === 'VIEWED' ? (
                           <div className="flex items-center gap-1.5">
                             <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-                            <span className="text-[11px] text-muted-foreground">{p.followUpStatus.nextStep}</span>
+                            <span className="text-[11px] text-muted-foreground">Autonomous follow-up active</span>
                           </div>
                         ) : (
                           <span className="text-muted-foreground/50">—</span>
@@ -945,7 +650,7 @@ export default function EstimatesPage() {
                       </td>
 
                       {/* Created Date */}
-                      <td className="py-3 px-4 text-muted-foreground whitespace-nowrap">{p.createdDateText}</td>
+                      <td className="py-3 px-4 text-muted-foreground whitespace-nowrap">{createdDate}</td>
 
                       {/* Action buttons */}
                       <td className="py-3 px-4 text-right whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
@@ -960,11 +665,7 @@ export default function EstimatesPage() {
                             </button>
                           )}
                           <button
-                            onClick={() => {
-                              setActiveProposal(p);
-                              setActiveModalTab('STANDARD');
-                              setSelectedTierInPreview(p.selectedTierIndex || 0);
-                            }}
+                            onClick={() => setActiveProposal(p)}
                             className="px-2.5 py-1 rounded-md bg-surface-hover hover:bg-border text-foreground text-[11px] font-medium flex items-center gap-1 transition-colors"
                           >
                             View Quote
@@ -987,8 +688,9 @@ export default function EstimatesPage() {
           isOpen={!!activeProposal}
           onClose={() => setActiveProposal(null)}
           title={`Estimate ${activeProposal.estimateNumber} — ${activeProposal.customerName}`}
+          maxWidth="2xl"
         >
-          <div className="space-y-6 max-h-[80vh] overflow-y-auto pr-1">
+          <div className="space-y-5">
             {/* Header Status & Top Actions */}
             <div className="bg-surface/80 border border-border rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
@@ -1002,7 +704,7 @@ export default function EstimatesPage() {
                 </div>
                 <div className="flex items-center gap-2 text-xs text-muted-foreground mt-1">
                   <MapPin className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
-                  <span>{activeProposal.serviceAddress}</span>
+                  <span>{activeProposal.serviceAddress || 'Address on file'}</span>
                 </div>
               </div>
 
@@ -1013,206 +715,109 @@ export default function EstimatesPage() {
                     Accepted & Work Order Created
                   </Badge>
                 ) : activeProposal.status === 'DRAFT' ? (
-                  <Button
-                    size="sm"
-                    onClick={() => handleSendEstimate(activeProposal.id)}
-                    className="bg-primary hover:bg-primary/90 text-primary-foreground font-semibold text-xs h-8"
-                  >
-                    <Send className="w-3.5 h-3.5 mr-1" />
-                    Send to Customer
-                  </Button>
+                  canCreateProposal && (
+                    <Button
+                      size="sm"
+                      onClick={() => handleSendEstimate(activeProposal.id)}
+                      className="bg-primary hover:bg-primary/90 text-primary-foreground font-semibold text-xs h-8"
+                    >
+                      <Send className="w-3.5 h-3.5 mr-1" />
+                      Send to Customer
+                    </Button>
+                  )
                 ) : (
-                  <Button
-                    size="sm"
-                    onClick={() => handleSimulateSign(activeProposal.id)}
-                    className="bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs h-8"
-                  >
-                    <Check className="w-3.5 h-3.5 mr-1" />
-                    Mark Accepted (Sign)
-                  </Button>
+                  canCreateProposal && (
+                    <Button
+                      size="sm"
+                      onClick={() => handleSimulateSign(activeProposal.id)}
+                      className="bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs h-8"
+                    >
+                      <Check className="w-3.5 h-3.5 mr-1" />
+                      Mark Accepted (Sign)
+                    </Button>
+                  )
                 )}
               </div>
             </div>
 
-            {/* Quote Type Toggle: Standard Quote (Default) vs Multi-Tier Options */}
-            {activeProposal.hasTiers && activeProposal.tiers && activeProposal.tiers.length > 0 && (
-              <div className="flex items-center justify-between bg-surface border border-border rounded-lg p-1 text-xs">
-                <button
-                  onClick={() => setActiveModalTab('STANDARD')}
-                  className={`flex-1 py-1.5 px-3 rounded-md font-medium transition-colors ${
-                    activeModalTab === 'STANDARD'
-                      ? 'bg-primary text-primary-foreground shadow-sm font-semibold'
-                      : 'text-muted-foreground hover:text-foreground'
-                  }`}
-                >
-                  Standard Flat Quote (${activeProposal.amount.toLocaleString()})
-                </button>
-                <button
-                  onClick={() => setActiveModalTab('TIERS')}
-                  className={`flex-1 py-1.5 px-3 rounded-md font-medium transition-colors ${
-                    activeModalTab === 'TIERS'
-                      ? 'bg-primary text-primary-foreground shadow-sm font-semibold'
-                      : 'text-muted-foreground hover:text-foreground'
-                  }`}
-                >
-                  3-Tier Options (Good / Better / Best)
-                </button>
+            {/* Customer & Rep Meta Box */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 bg-background/80 border border-border/80 rounded-xl p-3.5 text-xs">
+              <div className="space-y-0.5">
+                <span className="text-[10px] text-muted-foreground uppercase font-mono tracking-wider">Customer</span>
+                <div className="font-semibold text-foreground truncate">{activeProposal.customerName}</div>
+                <div className="text-[11px] text-muted-foreground">{activeProposal.customerPhone || 'Phone on file'}</div>
               </div>
-            )}
-
-            {/* TAB 1: STANDARD FLAT QUOTE (Simple, Real-World contractor quote) */}
-            {(!activeProposal.hasTiers || activeModalTab === 'STANDARD') && (
-              <div className="space-y-4">
-                {/* Customer & Rep Meta Box */}
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 bg-background/60 border border-border/80 rounded-xl p-3 text-xs">
-                  <div>
-                    <span className="text-[10px] text-muted-foreground uppercase font-mono">Customer</span>
-                    <div className="font-semibold text-foreground mt-0.5">{activeProposal.customerName}</div>
-                    <div className="text-muted-foreground">{activeProposal.customerPhone}</div>
-                  </div>
-                  <div>
-                    <span className="text-[10px] text-muted-foreground uppercase font-mono">Service Trade</span>
-                    <div className="font-semibold text-foreground mt-0.5">{activeProposal.tradeType}</div>
-                    <div className="text-muted-foreground">Standard Job</div>
-                  </div>
-                  <div>
-                    <span className="text-[10px] text-muted-foreground uppercase font-mono">Assigned Rep</span>
-                    <div className="font-semibold text-foreground mt-0.5">{activeProposal.repName}</div>
-                    <div className="text-muted-foreground">Field Tech</div>
-                  </div>
-                  <div>
-                    <span className="text-[10px] text-muted-foreground uppercase font-mono">Estimate Status</span>
-                    <div className="font-semibold text-foreground mt-0.5">{activeProposal.status}</div>
-                    <div className="text-muted-foreground">{activeProposal.expiryText}</div>
-                  </div>
+              <div className="space-y-0.5">
+                <span className="text-[10px] text-muted-foreground uppercase font-mono tracking-wider">Service Trade</span>
+                <div className="font-semibold text-foreground flex items-center gap-1 mt-0.5">
+                  {getTradeInfo(activeProposal.tradeCategory || activeProposal.tradeType).icon}
+                  <span>{getTradeInfo(activeProposal.tradeCategory || activeProposal.tradeType).name}</span>
                 </div>
-
-                {/* Scope of Work / Line Items */}
-                <div className="border border-border/80 rounded-xl p-4 bg-surface/50">
-                  <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground mb-3 flex items-center gap-1.5">
-                    <FileText className="w-3.5 h-3.5 text-primary" />
-                    Scope of Work & Deliverables
-                  </h4>
-                  <ul className="space-y-2 text-xs text-foreground">
-                    {(activeProposal.scopeItems || [
-                      'Complete inspection, diagnosis, and removal of worn components',
-                      'Supply and professional installation of approved hardware & fittings',
-                      'Code compliance verification and safety leak/pressure testing',
-                      'Manufacturer warranty registration and clean site guarantee',
-                    ]).map((item, idx) => (
-                      <li key={idx} className="flex items-start gap-2">
-                        <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0 mt-0.5" />
-                        <span className="text-muted-foreground">{item}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-
-                {/* Total Price Card */}
-                <div className="border border-border/80 rounded-xl p-4 bg-surface/90 flex items-center justify-between">
-                  <div>
-                    <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-                      Total Estimated Investment
-                    </span>
-                    <div className="text-3xl font-extrabold text-foreground mt-1">
-                      ${activeProposal.amount.toLocaleString()}
-                    </div>
-                    <p className="text-[11px] text-muted-foreground mt-0.5">
-                      Includes all labor, equipment, permits, and warranty coverage.
-                    </p>
-                  </div>
-                  <div className="text-right">
-                    <span className="text-xs px-2.5 py-1 rounded bg-emerald-500/10 text-emerald-400 font-semibold border border-emerald-500/20">
-                      Standard Flat Rate
-                    </span>
-                  </div>
+                <div className="text-[11px] text-muted-foreground">Standard Scope</div>
+              </div>
+              <div className="space-y-0.5">
+                <span className="text-[10px] text-muted-foreground uppercase font-mono tracking-wider">Estimator / Rep</span>
+                <div className="font-semibold text-foreground truncate">{activeProposal.repName || 'Account Staff'}</div>
+                <div className="text-[11px] text-muted-foreground">Authorized Staff</div>
+              </div>
+              <div className="space-y-0.5">
+                <span className="text-[10px] text-muted-foreground uppercase font-mono tracking-wider">Status & Terms</span>
+                <div className="font-semibold text-foreground">{activeProposal.status}</div>
+                <div className="text-[11px] text-muted-foreground">
+                  {activeProposal.expiryText || 'Valid for 14 days'}
                 </div>
               </div>
-            )}
+            </div>
 
-            {/* TAB 2: OPTIONAL TIERED GOOD / BETTER / BEST BREAKDOWN (Only when requested) */}
-            {activeProposal.hasTiers && activeModalTab === 'TIERS' && activeProposal.tiers && (
-              <div className="space-y-4">
-                <div className="text-xs text-muted-foreground">
-                  Optional multi-tier equipment comparisons allow customers to select between standard, high-efficiency, and premium systems.
+            {/* Scope of Work / Line Items */}
+            <div className="border border-border/80 rounded-xl p-4 bg-surface/50">
+              <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground mb-3 flex items-center gap-1.5">
+                <FileText className="w-3.5 h-3.5 text-primary" />
+                Scope of Work & Deliverables
+              </h4>
+              {activeProposal.scopeItems && Array.isArray(activeProposal.scopeItems) && activeProposal.scopeItems.length > 0 ? (
+                <ul className="space-y-2 text-xs text-foreground">
+                  {activeProposal.scopeItems.map((item: string, idx: number) => (
+                    <li key={idx} className="flex items-start gap-2">
+                      <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0 mt-0.5" />
+                      <span className="text-foreground/90">{item}</span>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <div className="text-xs text-muted-foreground space-y-1">
+                  <p className="font-medium text-foreground">{activeProposal.title}</p>
+                  <p className="text-[11px]">Includes all professional labor, standard trade materials, site cleanup, and warranty coverage.</p>
                 </div>
+              )}
+            </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                  {activeProposal.tiers.map((tier, idx) => {
-                    const isSelected = idx === selectedTierInPreview;
-                    return (
-                      <div
-                        key={tier.name}
-                        onClick={() => setSelectedTierInPreview(idx)}
-                        className={`relative rounded-xl border p-4 cursor-pointer transition-all flex flex-col justify-between ${
-                          isSelected
-                            ? 'border-primary bg-primary/5 ring-1 ring-primary shadow-md'
-                            : 'border-border/80 bg-surface/50 hover:border-border'
-                        }`}
-                      >
-                        {tier.isRecommended && (
-                          <div className="absolute -top-2.5 left-1/2 -translate-x-1/2 bg-primary text-primary-foreground font-bold uppercase tracking-wider text-[9px] px-2.5 py-0.5 rounded-full shadow-sm">
-                            Most Popular
-                          </div>
-                        )}
-
-                        <div>
-                          <div className="flex items-center justify-between">
-                            <span className="text-xs font-extrabold uppercase font-mono text-muted-foreground">
-                              {tier.name} Tier
-                            </span>
-                            {isSelected && <Check className="w-4 h-4 text-primary" />}
-                          </div>
-
-                          <div className="mt-2 text-2xl font-black text-foreground">
-                            ${tier.price.toLocaleString()}
-                          </div>
-                          {tier.monthlyEstimate && (
-                            <div className="text-xs text-emerald-400 font-mono font-medium">
-                              ~${tier.monthlyEstimate}/mo financed
-                            </div>
-                          )}
-
-                          <p className="mt-2 text-xs font-semibold text-foreground/90 line-clamp-2">{tier.label}</p>
-
-                          {tier.warrantyYears && (
-                            <div className="mt-2 text-[10px] text-muted-foreground font-mono bg-background/60 p-1.5 rounded">
-                              🛡️ {tier.warrantyYears}
-                            </div>
-                          )}
-
-                          <ul className="mt-3 space-y-1.5 text-xs text-muted-foreground">
-                            {tier.features.map((f, i) => (
-                              <li key={i} className="flex items-start gap-1.5 text-[11px]">
-                                <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0 mt-0.5" />
-                                <span>{f}</span>
-                              </li>
-                            ))}
-                          </ul>
-                        </div>
-
-                        <div className="mt-4 pt-3 border-t border-border/50">
-                          <Button
-                            size="sm"
-                            variant={isSelected ? 'primary' : 'outline'}
-                            className="w-full text-xs h-7"
-                          >
-                            {isSelected ? 'Active Selection' : `Select ${tier.name}`}
-                          </Button>
-                        </div>
-                      </div>
-                    );
-                  })}
+            {/* Total Price Card */}
+            <div className="border border-border/80 rounded-xl p-4 bg-surface/90 flex items-center justify-between">
+              <div>
+                <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+                  Total Estimated Investment
+                </span>
+                <div className="text-3xl font-extrabold text-foreground mt-1">
+                  ${Number(activeProposal.amount || 0).toLocaleString()}
                 </div>
+                <p className="text-[11px] text-muted-foreground mt-0.5">
+                  Includes all labor, equipment, permits, and warranty coverage.
+                </p>
               </div>
-            )}
+              <div className="text-right">
+                <span className="text-xs px-2.5 py-1 rounded bg-emerald-500/10 text-emerald-400 font-semibold border border-emerald-500/20">
+                  Standard Flat Rate
+                </span>
+              </div>
+            </div>
 
             {/* Autonomous Follow-up Timeline */}
             <div className="border border-border/80 rounded-xl p-4 bg-surface/50">
               <div className="flex items-center justify-between text-xs font-semibold text-foreground mb-3">
                 <span className="flex items-center gap-1.5">
                   <Sparkles className="w-3.5 h-3.5 text-indigo-400" />
-                  Elijah Autonomous Follow-Up Schedule
+                  Elijah Autonomous Follow-Up Cadence
                 </span>
                 <span className="text-muted-foreground font-mono text-[11px]">
                   Recipe: Unsold Estimate Cadence
@@ -1226,15 +831,17 @@ export default function EstimatesPage() {
                 </div>
                 <div className="p-2.5 rounded bg-background/80 border border-border/60">
                   <div className="text-[10px] font-mono text-primary font-semibold">DAY 2 — SMS CHECK</div>
-                  <div className="text-muted-foreground mt-0.5 text-[11px]">&quot;Any questions about {activeProposal.tradeType}?&quot;</div>
+                  <div className="text-muted-foreground mt-0.5 text-[11px]">
+                    &quot;Any questions about {activeProposal.tradeCategory || activeProposal.tradeType || 'this quote'}?&quot;
+                  </div>
                 </div>
                 <div className="p-2.5 rounded bg-background/80 border border-border/60">
                   <div className="text-[10px] font-mono text-muted-foreground font-semibold">DAY 5 — CALL TASK</div>
-                  <div className="text-muted-foreground mt-0.5 text-[11px]">Assigned to {activeProposal.repName}</div>
+                  <div className="text-muted-foreground mt-0.5 text-[11px]">Assigned to {activeProposal.repName || 'Estimator'}</div>
                 </div>
                 <div className="p-2.5 rounded bg-background/80 border border-border/60">
                   <div className="text-[10px] font-mono text-muted-foreground font-semibold">DAY 7 — RECAP</div>
-                  <div className="text-muted-foreground mt-0.5 text-[11px]">Final reminder & financing recap</div>
+                  <div className="text-muted-foreground mt-0.5 text-[11px]">Final reminder & financing options</div>
                 </div>
               </div>
             </div>
@@ -1278,92 +885,174 @@ export default function EstimatesPage() {
       )}
 
       {/* ======================== CLEAN & SIMPLE CREATE ESTIMATE MODAL ======================== */}
-      {isCreateOpen && (
-        <Modal isOpen={isCreateOpen} onClose={() => setIsCreateOpen(false)} title="Create New Estimate">
+      {isCreateOpen && canCreateProposal && (
+        <Modal
+          isOpen={isCreateOpen}
+          onClose={() => setIsCreateOpen(false)}
+          title="Create New Estimate"
+          maxWidth="xl"
+        >
           <form onSubmit={handleCreateSubmit} className="space-y-4">
+            {/* Customer Name with Autocomplete Suggestions */}
             <div>
-              <label className="text-xs font-semibold text-foreground">Customer Name</label>
+              <div className="flex items-center justify-between">
+                <label className="text-xs font-semibold text-foreground">Customer Name</label>
+                {customerList.length > 0 && (
+                  <span className="text-[10px] text-muted-foreground">
+                    Type to search {customerList.length} existing customers or enter new
+                  </span>
+                )}
+              </div>
               <input
                 type="text"
                 required
+                list="customer-suggestions"
                 value={newCustName}
-                onChange={(e) => setNewCustName(e.target.value)}
-                placeholder="e.g. Robert Vance"
-                className="w-full mt-1 bg-surface border border-border rounded-lg p-2.5 text-xs text-foreground focus:ring-1 focus:ring-primary focus:outline-none"
+                onChange={(e) => handleCustomerSelect(e.target.value)}
+                placeholder="e.g. Robert Vance (or pick existing)"
+                className="w-full mt-1 bg-surface border border-border rounded-lg p-2.5 text-xs text-foreground focus:ring-1 focus:ring-primary focus:outline-none placeholder:text-muted-foreground"
               />
+              <datalist id="customer-suggestions">
+                {customerList.map((c) => (
+                  <option key={c.id} value={c.name}>
+                    {c.phone ? `${c.phone}` : ''} {c.address ? `• ${c.address}` : ''}
+                  </option>
+                ))}
+              </datalist>
             </div>
 
-            <div>
-              <label className="text-xs font-semibold text-foreground">Customer Phone (for SMS E-Sign)</label>
-              <input
-                type="text"
-                value={newCustPhone}
-                onChange={(e) => setNewCustPhone(e.target.value)}
-                placeholder="e.g. (480) 555-0199"
-                className="w-full mt-1 bg-surface border border-border rounded-lg p-2.5 text-xs text-foreground focus:ring-1 focus:ring-primary focus:outline-none"
-              />
-            </div>
-
-            <div className="grid grid-cols-2 gap-4">
+            {/* Customer Phone & Address */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="text-xs font-semibold text-foreground">Trade Category</label>
-                <select
-                  value={newTrade}
-                  onChange={(e) => setNewTrade(e.target.value as any)}
-                  className="w-full mt-1 bg-surface border border-border rounded-lg p-2.5 text-xs text-foreground focus:ring-1 focus:ring-primary focus:outline-none"
-                >
-                  <option value="HVAC">HVAC</option>
-                  <option value="ELECTRICAL">Electrical</option>
-                  <option value="PLUMBING">Plumbing</option>
-                </select>
+                <label className="text-xs font-semibold text-foreground">Customer Phone (for SMS E-Sign)</label>
+                <input
+                  type="text"
+                  value={newCustPhone}
+                  onChange={(e) => setNewCustPhone(e.target.value)}
+                  placeholder="e.g. (480) 555-0199"
+                  className="w-full mt-1 bg-surface border border-border rounded-lg p-2.5 text-xs text-foreground focus:ring-1 focus:ring-primary focus:outline-none placeholder:text-muted-foreground"
+                />
               </div>
               <div>
-                <label className="text-xs font-semibold text-foreground">Total Estimate Amount ($)</label>
+                <label className="text-xs font-semibold text-foreground">Service Address (Optional)</label>
                 <input
-                  type="number"
-                  required
-                  value={newAmount}
-                  onChange={(e) => setNewAmount(e.target.value)}
-                  placeholder="e.g. 2450"
-                  className="w-full mt-1 bg-surface border border-border rounded-lg p-2.5 text-xs text-foreground focus:ring-1 focus:ring-primary focus:outline-none"
+                  type="text"
+                  value={newCustAddress}
+                  onChange={(e) => setNewCustAddress(e.target.value)}
+                  placeholder="e.g. 4821 E Camelback Rd, Phoenix"
+                  className="w-full mt-1 bg-surface border border-border rounded-lg p-2.5 text-xs text-foreground focus:ring-1 focus:ring-primary focus:outline-none placeholder:text-muted-foreground"
                 />
               </div>
             </div>
 
+            {/* Trade Category: Flexible Quick-Pills + Custom Text Input */}
             <div>
-              <label className="text-xs font-semibold text-foreground">Service Title / Scope of Work</label>
+              <div className="flex items-center justify-between mb-1">
+                <label className="text-xs font-semibold text-foreground">Trade Category</label>
+                <span className="text-[10px] text-muted-foreground">Select a preset or type any custom trade</span>
+              </div>
+
+              {/* Quick Preset Pills */}
+              <div className="flex flex-wrap items-center gap-1.5 mb-2">
+                {COMMON_TRADES.map((trade) => {
+                  const isSelected = newTrade.trim().toUpperCase() === trade.toUpperCase();
+                  return (
+                    <button
+                      key={trade}
+                      type="button"
+                      onClick={() => setNewTrade(trade)}
+                      className={`px-2.5 py-1 rounded-lg text-xs font-medium transition-all ${
+                        isSelected
+                          ? 'bg-primary text-primary-foreground shadow-sm ring-1 ring-primary'
+                          : 'bg-surface hover:bg-surface-hover text-muted-foreground hover:text-foreground border border-border/60'
+                      }`}
+                    >
+                      {trade}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Flexible Custom Trade Input */}
               <input
                 type="text"
                 required
-                value={newTitle}
-                onChange={(e) => setNewTitle(e.target.value)}
-                placeholder="e.g. 50-Gallon Gas Water Heater Replacement"
-                className="w-full mt-1 bg-surface border border-border rounded-lg p-2.5 text-xs text-foreground focus:ring-1 focus:ring-primary focus:outline-none"
+                value={newTrade}
+                onChange={(e) => setNewTrade(e.target.value)}
+                placeholder="Type custom trade (e.g. Roofing, Solar, Carpentry, Painting...)"
+                className="w-full bg-surface border border-border rounded-lg p-2.5 text-xs text-foreground focus:ring-1 focus:ring-primary focus:outline-none placeholder:text-muted-foreground"
               />
             </div>
 
-            {/* Optional Tier Toggle */}
-            <div className="pt-1 flex items-center justify-between border-t border-border/60">
-              <div>
-                <div className="text-xs font-medium text-foreground">Multi-Tier Comparison (Optional)</div>
-                <div className="text-[11px] text-muted-foreground">
-                  Include Good, Better, Best options (for equipment replacement quotes)
-                </div>
+            {/* Service Scope / Title and Total Amount */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="sm:col-span-2">
+                <label className="text-xs font-semibold text-foreground">Service Title / Scope Summary</label>
+                <input
+                  type="text"
+                  required
+                  value={newTitle}
+                  onChange={(e) => setNewTitle(e.target.value)}
+                  placeholder="e.g. 50-Gallon Gas Water Heater Replacement"
+                  className="w-full mt-1 bg-surface border border-border rounded-lg p-2.5 text-xs text-foreground focus:ring-1 focus:ring-primary focus:outline-none placeholder:text-muted-foreground"
+                />
               </div>
-              <input
-                type="checkbox"
-                checked={enableTiers}
-                onChange={(e) => setEnableTiers(e.target.checked)}
-                className="w-4 h-4 rounded text-primary focus:ring-primary border-border bg-surface"
+
+              <div>
+                <label className="text-xs font-semibold text-foreground">Total Amount ($)</label>
+                <input
+                  type="number"
+                  required
+                  min="0"
+                  step="1"
+                  value={newAmount}
+                  onChange={(e) => setNewAmount(e.target.value)}
+                  placeholder="e.g. 2450"
+                  className="w-full mt-1 bg-surface border border-border rounded-lg p-2.5 text-xs text-foreground focus:ring-1 focus:ring-primary focus:outline-none placeholder:text-muted-foreground"
+                />
+              </div>
+            </div>
+
+            {/* Scope Deliverables / Line Items Textarea */}
+            <div>
+              <div className="flex items-center justify-between mb-1">
+                <label className="text-xs font-semibold text-foreground">Scope Deliverables / Line Items (Optional)</label>
+                <span className="text-[10px] text-muted-foreground">One line per deliverable</span>
+              </div>
+              <textarea
+                rows={3}
+                value={newScopeText}
+                onChange={(e) => setNewScopeText(e.target.value)}
+                placeholder="e.g.&#10;Remove and environmentally dispose existing equipment&#10;Supply and mount new high-efficiency system&#10;Code compliance inspection and 1-year warranty"
+                className="w-full bg-surface border border-border rounded-lg p-2.5 text-xs text-foreground focus:ring-1 focus:ring-primary focus:outline-none placeholder:text-muted-foreground resize-none"
               />
             </div>
 
-            <div className="pt-2 flex justify-end gap-2 border-t border-border/60">
-              <Button type="button" variant="outline" size="sm" onClick={() => setIsCreateOpen(false)}>
+            {/* Modal Actions */}
+            <div className="pt-3 flex justify-end gap-2 border-t border-border/60">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setIsCreateOpen(false)}
+                disabled={isSubmitting}
+              >
                 Cancel
               </Button>
-              <Button type="submit" size="sm" className="bg-primary text-primary-foreground font-semibold">
-                Draft Estimate
+              <Button
+                type="submit"
+                size="sm"
+                disabled={isSubmitting}
+                className="bg-primary hover:bg-primary/90 text-primary-foreground font-semibold flex items-center gap-1.5"
+              >
+                {isSubmitting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    Drafting...
+                  </>
+                ) : (
+                  'Draft Estimate'
+                )}
               </Button>
             </div>
           </form>

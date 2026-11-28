@@ -654,7 +654,7 @@ function ScheduleContent() {
   return (
     <div className="space-y-6">
       {/* Top Header & Date Control */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-3 border-b border-border/40">
         <div>
           <h1 className="text-2xl font-black tracking-tight text-white flex items-center gap-2.5">
             <CalendarDays className="w-6 h-6 text-primary" />
@@ -665,21 +665,23 @@ function ScheduleContent() {
           </p>
         </div>
 
-        <div className="flex items-center gap-2.5">
-          {/* Date Picker Pill */}
-          <div className="flex items-center gap-1.5 p-1 bg-surface border border-border rounded-xl">
+        {/* Action Controls & Date Picker Group */}
+        <div className="flex flex-wrap items-center gap-2 sm:gap-2.5">
+          {/* Date Picker Control Segment */}
+          <div className="flex items-center bg-surface border border-border rounded-xl h-9 px-1 shadow-sm">
             <button
               onClick={() => {
                 const d = new Date(selectedDate);
                 d.setDate(d.getDate() - 1);
                 setSelectedDate(d.toISOString().split('T')[0]);
               }}
-              className="p-1.5 rounded-lg text-muted hover:text-white hover:bg-surface-elevated transition-colors"
+              className="p-1 rounded-lg text-muted hover:text-white hover:bg-surface-elevated transition-colors"
+              title="Previous Day"
             >
               <ChevronLeft className="w-4 h-4" />
             </button>
 
-            <span className="text-xs font-bold text-white px-2">
+            <span className="text-xs font-bold text-white px-2 select-none whitespace-nowrap">
               {new Date(selectedDate + 'T00:00:00').toLocaleDateString('en-US', {
                 weekday: 'short',
                 month: 'short',
@@ -693,27 +695,32 @@ function ScheduleContent() {
                 d.setDate(d.getDate() + 1);
                 setSelectedDate(d.toISOString().split('T')[0]);
               }}
-              className="p-1.5 rounded-lg text-muted hover:text-white hover:bg-surface-elevated transition-colors"
+              className="p-1 rounded-lg text-muted hover:text-white hover:bg-surface-elevated transition-colors"
+              title="Next Day"
             >
               <ChevronRight className="w-4 h-4" />
             </button>
 
             <button
               onClick={() => setSelectedDate(new Date().toISOString().split('T')[0])}
-              className="text-[11px] font-semibold text-primary hover:text-accent px-2 border-l border-border/80"
+              className="text-[11px] font-semibold text-primary hover:text-accent px-2 py-0.5 ml-0.5 border-l border-border/80 rounded transition-colors"
+              title="Jump to Today"
             >
               Today
             </button>
           </div>
 
+          <div className="h-5 w-px bg-border/60 hidden sm:block mx-0.5" />
+
+          {/* Secondary Tools: Tech Check-Ins & Customer Booking */}
           <button
             onClick={() => setIsCheckInDrawerOpen(true)}
-            className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold border transition-all ${
+            className={`flex items-center gap-1.5 px-3 h-9 rounded-xl text-xs font-semibold border transition-all ${
               checkIns.some((c) => c.isHelpNeeded)
                 ? 'bg-rose-500/20 text-rose-300 border-rose-500/40 hover:bg-rose-500/30 animate-pulse'
                 : checkIns.length > 0
                 ? 'bg-sky-500/15 text-sky-300 border-sky-500/30 hover:bg-sky-500/25'
-                : 'bg-surface-elevated hover:bg-slate-700 text-slate-200 border-border'
+                : 'bg-surface hover:bg-surface-elevated text-slate-200 border-border'
             }`}
             title="Open Mid-Job Technician Live Check-In Feed"
           >
@@ -721,7 +728,7 @@ function ScheduleContent() {
             <span>Tech Check-Ins</span>
             {checkIns.length > 0 && (
               <span
-                className={`ml-1 px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
+                className={`ml-0.5 px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
                   checkIns.some((c) => c.isHelpNeeded)
                     ? 'bg-rose-500 text-white'
                     : 'bg-primary text-white'
@@ -736,22 +743,24 @@ function ScheduleContent() {
             href={`/book/${user?.tenantSlug || 'desert-air'}`}
             target="_blank"
             rel="noreferrer"
-            className="hidden sm:flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-surface-elevated hover:bg-slate-700 text-xs font-semibold text-slate-200 border border-border transition-colors"
+            className="hidden md:flex items-center gap-1.5 px-3 h-9 rounded-xl bg-surface hover:bg-surface-elevated text-xs font-semibold text-slate-200 border border-border transition-colors"
             title="Open Public Customer Self-Service Booking Page"
           >
             <ExternalLink className="w-3.5 h-3.5 text-sky-400" />
-            <span>Customer Booking Page</span>
+            <span>Booking Page</span>
           </a>
 
+          {/* Primary Action Button */}
           <Button
+            size="sm"
             onClick={() => {
               resetJobForm();
               setIsNewJobModalOpen(true);
             }}
-            className="shadow-lg shadow-primary-glow"
+            className="h-9 px-3.5 font-bold shadow-lg shadow-primary-glow"
           >
-            <Plus className="w-4 h-4 mr-2" />
-            Book Work Order
+            <Plus className="w-4 h-4 mr-1.5" />
+            <span>Book Work Order</span>
           </Button>
         </div>
       </div>
@@ -987,7 +996,7 @@ function ScheduleContent() {
                               <h4 className="font-bold text-white text-xs mt-1.5 line-clamp-2">
                                 {j.title}
                               </h4>
-                              {j.scheduledDate && new Date(j.scheduledDate).toISOString().split('T')[0] !== selectedDate && (
+                              {j.scheduledDate && new Date(j.scheduledDate).toLocaleDateString('en-CA') !== selectedDate && (
                                 <span className="inline-block mt-1 text-[10px] bg-amber-500/20 text-amber-300 border border-amber-500/30 px-2 py-0.5 rounded font-mono font-medium">
                                   Active from {new Date(j.scheduledDate).toLocaleDateString([], { month: 'short', day: 'numeric' })}
                                 </span>
