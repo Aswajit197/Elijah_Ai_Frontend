@@ -28,6 +28,15 @@ import {
   MapPin,
   Layers,
   ArrowRight,
+  Phone,
+  Truck,
+  Wrench,
+  CheckCircle2,
+  AlertTriangle,
+  Calendar,
+  User,
+  FileText,
+  Eye,
 } from 'lucide-react';
 import Link from 'next/link';
 import QRCode from 'qrcode';
@@ -37,6 +46,24 @@ import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { Modal } from '@/components/ui/modal';
 import { apiRequest } from '@/lib/api';
+
+export interface ProfileJob {
+  id: string;
+  jobNumber?: string;
+  title: string;
+  status: string;
+  priority: string;
+  scheduledDate?: string;
+  scheduledStart?: string;
+  scheduledEnd?: string;
+  serviceAddress?: string;
+  reportedIssue?: string;
+  customer?: {
+    name?: string;
+    companyName?: string;
+    phone?: string;
+  };
+}
 
 interface TeamMember {
   id: string;
@@ -102,6 +129,29 @@ export default function SettingsPage() {
   const [team, setTeam] = useState<TeamMember[]>([]);
   const [roles, setRoles] = useState<PlatformRole[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+
+  // Staff Profile Modal State (Opens for all roles: Technician, Dispatcher, Business Owner, etc.)
+  const [selectedMemberForProfile, setSelectedMemberForProfile] = useState<TeamMember | null>(null);
+  const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
+  const [profileJobs, setProfileJobs] = useState<ProfileJob[]>([]);
+  const [isLoadingProfileJobs, setIsLoadingProfileJobs] = useState(false);
+  const [profileJobsFilter, setProfileJobsFilter] = useState<'ALL' | 'ACTIVE' | 'COMPLETED' | 'CANCELLED'>('ALL');
+
+  const openMemberProfile = async (member: TeamMember) => {
+    setSelectedMemberForProfile(member);
+    setIsProfileModalOpen(true);
+    setIsLoadingProfileJobs(true);
+    setProfileJobsFilter('ALL');
+    try {
+      const res = await apiRequest<ProfileJob[] | { data: ProfileJob[] }>(`/jobs?technicianId=${member.id}`);
+      const list = Array.isArray(res) ? res : (res as any)?.data || [];
+      setProfileJobs(list);
+    } catch {
+      setProfileJobs([]);
+    } finally {
+      setIsLoadingProfileJobs(false);
+    }
+  };
 
   // Dynamic Technician Skills & Mastery Modal State
   const [isSkillsModalOpen, setIsSkillsModalOpen] = useState(false);
@@ -1136,15 +1186,22 @@ export default function SettingsPage() {
             {team.map((member) => (
               <div
                 key={member.id}
-                className="py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 text-xs hover:bg-surface-elevated/30 px-3 -mx-3 rounded-2xl transition-colors"
+                className="py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 text-xs hover:bg-surface-elevated/40 px-3 -mx-3 rounded-2xl transition-all border border-transparent hover:border-border/60"
               >
-                <div className="flex items-center gap-3.5">
-                  <div className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-primary to-ai border border-border flex items-center justify-center text-white font-bold text-sm shadow-md shrink-0">
+                <div
+                  onClick={() => openMemberProfile(member)}
+                  className="flex items-center gap-3.5 cursor-pointer flex-1 group"
+                  title={`Click to view ${member.name}'s profile & assignments`}
+                >
+                  <div className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-primary to-ai border border-border flex items-center justify-center text-white font-bold text-sm shadow-md shrink-0 group-hover:scale-105 transition-transform">
                     {member.name.slice(0, 2).toUpperCase()}
                   </div>
-                  <div className="space-y-0.5">
-                    <div className="flex items-center gap-2.5">
-                      <span className="font-bold text-white text-sm">{member.name}</span>
+                  <div className="space-y-0.5 min-w-0">
+                    <div className="flex items-center gap-2.5 flex-wrap">
+                      <span className="font-bold text-white text-sm group-hover:text-primary transition-colors flex items-center gap-1.5">
+                        {member.name}
+                        <Eye className="w-3.5 h-3.5 text-muted opacity-0 group-hover:opacity-100 transition-opacity" />
+                      </span>
                       <Badge variant={getRoleBadgeVariant(member.role.slug)}>
                         {member.role.name}
                       </Badge>
@@ -1190,7 +1247,17 @@ export default function SettingsPage() {
                   </div>
                 </div>
 
-                <div className="flex items-center gap-3 text-xs">
+                <div className="flex items-center gap-2.5 text-xs shrink-0">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => openMemberProfile(member)}
+                    className="h-8 text-xs font-semibold px-3 border-border hover:border-primary/50 text-slate-200 flex items-center gap-1.5 shadow-sm"
+                  >
+                    <User className="w-3.5 h-3.5 text-primary" />
+                    <span>Profile</span>
+                  </Button>
+
                   <Button
                     size="sm"
                     variant="outline"
@@ -1646,6 +1713,376 @@ export default function SettingsPage() {
             </Button>
           </div>
         </form>
+      </Modal>
+
+      {/* Modal: Staff Profile & Work Order History (Opens for any role: Technician, Dispatcher, Owner, etc.) */}
+      <Modal
+        isOpen={isProfileModalOpen}
+        onClose={() => setIsProfileModalOpen(false)}
+        title={`Staff Profile — ${selectedMemberForProfile?.name || 'Team Member'}`}
+        description="Review member identity, operational roles, contact info, skills, and work order assignments."
+        maxWidth="2xl"
+        className="max-w-3xl"
+      >
+        <div className="space-y-4">
+          {/* Identity & Contact Header Card */}
+          <div className="p-4 rounded-2xl bg-surface border border-border flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex items-start gap-3.5">
+              <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-primary to-ai flex items-center justify-center text-white font-bold text-lg shadow-lg shrink-0">
+                {selectedMemberForProfile?.name?.charAt(0) || 'U'}
+              </div>
+              <div className="space-y-1">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h3 className="font-bold text-white text-base">{selectedMemberForProfile?.name}</h3>
+                  <Badge variant={selectedMemberForProfile ? getRoleBadgeVariant(selectedMemberForProfile.role.slug) : 'neutral'}>
+                    {selectedMemberForProfile?.role?.name || 'Staff Member'}
+                  </Badge>
+                  {selectedMemberForProfile?.experienceLevel === 'MASTER_SPECIALIST' && (
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30">
+                      ⭐ Master Specialist
+                    </span>
+                  )}
+                  {selectedMemberForProfile?.experienceLevel === 'JOURNEYMAN' && (
+                    <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-sky-500/10 text-sky-300 border border-sky-500/20">
+                      Journeyman
+                    </span>
+                  )}
+                  {selectedMemberForProfile?.experienceLevel === 'APPRENTICE' && (
+                    <span className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-slate-500/15 text-slate-300 border border-slate-500/20">
+                      Apprentice
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-3 text-xs text-muted flex-wrap">
+                  <span className="font-mono text-slate-300">{selectedMemberForProfile?.email}</span>
+                  {selectedMemberForProfile?.phone && (
+                    <>
+                      <span>·</span>
+                      <a
+                        href={`tel:${selectedMemberForProfile.phone}`}
+                        className="text-primary hover:text-accent font-semibold flex items-center gap-1"
+                      >
+                        <Phone className="w-3 h-3 text-emerald-400" />
+                        {selectedMemberForProfile.phone}
+                      </a>
+                    </>
+                  )}
+                </div>
+
+                {/* Skills tags */}
+                {selectedMemberForProfile?.skills && selectedMemberForProfile.skills.length > 0 && (
+                  <div className="flex items-center gap-1.5 flex-wrap pt-1">
+                    <span className="text-[10px] text-muted font-bold">Skills:</span>
+                    {selectedMemberForProfile.skills.map((s) => (
+                      <span
+                        key={s}
+                        className="px-2 py-0.5 rounded text-[10px] font-semibold bg-primary/15 text-accent border border-primary/20"
+                      >
+                        ⚡ {s}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 self-start sm:self-auto shrink-0 flex-wrap">
+              {selectedMemberForProfile && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsProfileModalOpen(false);
+                    openSkillsModal(selectedMemberForProfile);
+                  }}
+                  className="px-3 py-2 rounded-xl bg-surface-elevated border border-border hover:border-primary text-xs font-semibold text-slate-200 hover:text-white flex items-center gap-1.5 transition-colors shadow-sm"
+                >
+                  <Sparkles className="w-3.5 h-3.5 text-amber-400" />
+                  <span>Edit Skills</span>
+                </button>
+              )}
+
+              {selectedMemberForProfile?.phone && (
+                <a
+                  href={`tel:${selectedMemberForProfile.phone}`}
+                  className="px-3 py-2 rounded-xl bg-surface-elevated border border-border hover:border-emerald-500 text-xs font-bold text-white flex items-center gap-2 transition-colors shadow-sm"
+                >
+                  <Phone className="w-3.5 h-3.5 text-emerald-400" />
+                  <span>Call Staff</span>
+                </a>
+              )}
+            </div>
+          </div>
+
+          {/* Role Operational Summary Banner */}
+          <div className="p-3.5 rounded-xl bg-surface-elevated/70 border border-border/80 text-xs space-y-1">
+            <div className="flex items-center justify-between">
+              <span className="font-bold text-white flex items-center gap-1.5">
+                <Shield className="w-3.5 h-3.5 text-primary" />
+                {selectedMemberForProfile?.role?.slug === 'owner'
+                  ? 'Business Owner & Executive Authority'
+                  : selectedMemberForProfile?.role?.slug === 'dispatcher' || selectedMemberForProfile?.role?.slug === 'office_manager'
+                  ? 'Dispatch & Schedule Coordinator'
+                  : selectedMemberForProfile?.role?.slug === 'technician'
+                  ? 'Certified Field Technician'
+                  : 'Operational Staff Member'}
+              </span>
+              <span className="text-[10px] font-mono text-slate-400">
+                Approval Limit: ${Number(selectedMemberForProfile?.role?.approvalLimit || 0).toLocaleString()}
+              </span>
+            </div>
+            <p className="text-[11px] text-muted">
+              {selectedMemberForProfile?.role?.slug === 'owner'
+                ? 'Full administrative, financial, and operational authority over company settings, billing limits, AI autonomy, and staff permissions.'
+                : selectedMemberForProfile?.role?.slug === 'dispatcher' || selectedMemberForProfile?.role?.slug === 'office_manager'
+                ? 'Authorized to manage customer triage, technician schedule swimlanes, time-window allocation, and emergency reassignments.'
+                : selectedMemberForProfile?.role?.slug === 'technician'
+                ? 'Assigned to on-site diagnostics, repairs, and customer servicing. Synced with mobile field portal and Retell automated check-ins.'
+                : 'Authorized team member in company operational workforce.'}
+            </p>
+          </div>
+
+          {/* Work Orders Lifetime Stats Row */}
+          {(() => {
+            const completedCount = profileJobs.filter((j) => j.status === 'COMPLETED').length;
+            const activeCount = profileJobs.filter((j) =>
+              ['DISPATCHED', 'EN_ROUTE', 'ON_SITE', 'SCHEDULED'].includes(j.status)
+            ).length;
+            const cancelledCount = profileJobs.filter((j) => j.status === 'CANCELLED').length;
+            const totalCount = profileJobs.length;
+            const isTechnician = selectedMemberForProfile?.role?.slug === 'technician';
+
+            if (!isTechnician && totalCount === 0) {
+              return (
+                <div className="p-6 rounded-2xl bg-surface border border-border text-center space-y-3">
+                  <div className="w-10 h-10 rounded-xl bg-primary/10 border border-primary/25 flex items-center justify-center text-primary mx-auto">
+                    <Building2 className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h4 className="text-sm font-bold text-white">Office & Administrative Profile</h4>
+                    <p className="text-xs text-muted max-w-md mx-auto mt-1 leading-relaxed">
+                      This member operates in management and office administration. Field service work orders are typically assigned to Field Technicians on the Schedule Board.
+                    </p>
+                  </div>
+                  <Link href="/schedule">
+                    <Button variant="outline" size="sm" className="gap-1.5 text-xs">
+                      <span>Open Schedule & Dispatch Board</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </Button>
+                  </Link>
+                </div>
+              );
+            }
+
+            return (
+              <div className="space-y-4">
+                {/* Stats Row */}
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                  <div className="p-3 rounded-xl bg-surface border border-border">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[10px] font-bold text-muted uppercase">Completed</span>
+                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+                    </div>
+                    <p className="text-xl font-black text-emerald-400 mt-1">{completedCount}</p>
+                    <p className="text-[10px] text-muted mt-0.5">Finished jobs</p>
+                  </div>
+
+                  <div className="p-3 rounded-xl bg-surface border border-border">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[10px] font-bold text-muted uppercase">Active & Assigned</span>
+                      <Truck className="w-3.5 h-3.5 text-sky-400" />
+                    </div>
+                    <p className="text-xl font-black text-sky-400 mt-1">{activeCount}</p>
+                    <p className="text-[10px] text-muted mt-0.5">In progress / dispatched</p>
+                  </div>
+
+                  <div className="p-3 rounded-xl bg-surface border border-border">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[10px] font-bold text-muted uppercase">Cancelled</span>
+                      <AlertTriangle className="w-3.5 h-3.5 text-rose-400" />
+                    </div>
+                    <p className="text-xl font-black text-rose-400 mt-1">{cancelledCount}</p>
+                    <p className="text-[10px] text-muted mt-0.5">Cancelled / aborted</p>
+                  </div>
+
+                  <div className="p-3 rounded-xl bg-surface border border-border">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[10px] font-bold text-muted uppercase">Total All-Time</span>
+                      <Sparkles className="w-3.5 h-3.5 text-purple-400" />
+                    </div>
+                    <p className="text-xl font-black text-white mt-1">{totalCount}</p>
+                    <p className="text-[10px] text-muted mt-0.5">Total assignments</p>
+                  </div>
+                </div>
+
+                {/* Filter Tabs & Jobs List */}
+                <div className="space-y-3">
+                  <div className="flex items-center gap-1.5 border-b border-border pb-2 overflow-x-auto text-xs">
+                    <button
+                      type="button"
+                      onClick={() => setProfileJobsFilter('ALL')}
+                      className={`px-3 py-1.5 rounded-lg font-bold transition-colors shrink-0 ${
+                        profileJobsFilter === 'ALL'
+                          ? 'bg-primary text-white shadow-sm shadow-primary-glow'
+                          : 'text-muted hover:text-white bg-surface'
+                      }`}
+                    >
+                      All Work Orders ({totalCount})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setProfileJobsFilter('ACTIVE')}
+                      className={`px-3 py-1.5 rounded-lg font-bold transition-colors shrink-0 flex items-center gap-1.5 ${
+                        profileJobsFilter === 'ACTIVE'
+                          ? 'bg-sky-500/20 text-sky-300 border border-sky-500/30'
+                          : 'text-muted hover:text-white bg-surface'
+                      }`}
+                    >
+                      <span className="w-1.5 h-1.5 rounded-full bg-sky-400" />
+                      Active & Assigned ({activeCount})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setProfileJobsFilter('COMPLETED')}
+                      className={`px-3 py-1.5 rounded-lg font-bold transition-colors shrink-0 flex items-center gap-1.5 ${
+                        profileJobsFilter === 'COMPLETED'
+                          ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
+                          : 'text-muted hover:text-white bg-surface'
+                      }`}
+                    >
+                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                      Completed ({completedCount})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setProfileJobsFilter('CANCELLED')}
+                      className={`px-3 py-1.5 rounded-lg font-bold transition-colors shrink-0 flex items-center gap-1.5 ${
+                        profileJobsFilter === 'CANCELLED'
+                          ? 'bg-rose-500/20 text-rose-300 border border-rose-500/30'
+                          : 'text-muted hover:text-white bg-surface'
+                      }`}
+                    >
+                      <span className="w-1.5 h-1.5 rounded-full bg-rose-400" />
+                      Cancelled ({cancelledCount})
+                    </button>
+                  </div>
+
+                  {/* List of Filtered Jobs */}
+                  {isLoadingProfileJobs ? (
+                    <div className="p-8 text-center text-xs text-muted">
+                      <Loader2 className="w-5 h-5 animate-spin mx-auto mb-2 text-primary" />
+                      Loading work orders for {selectedMemberForProfile?.name}...
+                    </div>
+                  ) : (() => {
+                    const filtered = profileJobs.filter((j) => {
+                      if (profileJobsFilter === 'ACTIVE') {
+                        return ['DISPATCHED', 'EN_ROUTE', 'ON_SITE', 'SCHEDULED'].includes(j.status);
+                      }
+                      if (profileJobsFilter === 'COMPLETED') {
+                        return j.status === 'COMPLETED';
+                      }
+                      if (profileJobsFilter === 'CANCELLED') {
+                        return j.status === 'CANCELLED';
+                      }
+                      return true;
+                    });
+
+                    if (filtered.length === 0) {
+                      return (
+                        <div className="p-8 text-center text-xs text-muted rounded-xl bg-surface border border-border">
+                          <p className="font-semibold text-white">No work orders in this category</p>
+                          <p className="mt-1">
+                            {profileJobsFilter === 'ACTIVE'
+                              ? 'This staff member currently has no active or dispatched work orders.'
+                              : profileJobsFilter === 'COMPLETED'
+                              ? 'No completed work orders recorded yet for this staff member.'
+                              : profileJobsFilter === 'CANCELLED'
+                              ? 'No work orders have been cancelled for this staff member.'
+                              : 'No work orders found for this staff member.'}
+                          </p>
+                        </div>
+                      );
+                    }
+
+                    return (
+                      <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
+                        {filtered.map((job) => (
+                          <div
+                            key={job.id}
+                            className="p-3.5 rounded-xl bg-surface border border-border hover:border-border/80 transition-colors space-y-2 text-xs"
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <span className="font-mono text-[11px] font-bold text-accent bg-accent/10 px-2 py-0.5 rounded border border-accent/20">
+                                  {job.jobNumber || 'JOB'}
+                                </span>
+                                <span
+                                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                                    job.status === 'COMPLETED'
+                                      ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30'
+                                      : job.status === 'ON_SITE'
+                                      ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/25'
+                                      : job.status === 'EN_ROUTE'
+                                      ? 'bg-sky-500/20 text-sky-300 border-sky-500/30'
+                                      : job.status === 'DISPATCHED'
+                                      ? 'bg-amber-500/20 text-amber-300 border-amber-500/30'
+                                      : job.status === 'CANCELLED'
+                                      ? 'bg-rose-500/20 text-rose-300 border-rose-500/30'
+                                      : 'bg-zinc-800 text-zinc-300 border-zinc-700'
+                                  }`}
+                                >
+                                  {job.status}
+                                </span>
+                                <span className="font-bold text-white text-xs">{job.title}</span>
+                              </div>
+
+                              <Link
+                                href="/schedule"
+                                className="text-primary hover:underline text-[11px] font-semibold flex items-center gap-1 shrink-0"
+                              >
+                                <span>Schedule</span>
+                                <ArrowRight className="w-3 h-3" />
+                              </Link>
+                            </div>
+
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px] text-muted pt-1 border-t border-border/50">
+                              <div>
+                                <span className="text-slate-400">Customer: </span>
+                                <span className="text-slate-200 font-medium">
+                                  {job.customer?.companyName || job.customer?.name || 'Customer'}
+                                </span>
+                                {job.customer?.phone && (
+                                  <span className="block text-slate-400">{job.customer.phone}</span>
+                                )}
+                              </div>
+                              {job.serviceAddress && (
+                                <div>
+                                  <span className="text-slate-400">Address: </span>
+                                  <span className="text-slate-200">{job.serviceAddress}</span>
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    );
+                  })()}
+                </div>
+              </div>
+            );
+          })()}
+
+          {/* Modal Close Button */}
+          <div className="flex items-center justify-end pt-3 border-t border-border">
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => setIsProfileModalOpen(false)}
+            >
+              Close
+            </Button>
+          </div>
+        </div>
       </Modal>
     </div>
   );

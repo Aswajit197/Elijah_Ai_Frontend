@@ -32,6 +32,13 @@ interface PublicJobTracking {
   notes: string | null;
   createdAt: string;
   updatedAt: string;
+  timelineEvents?: {
+    confirmedAt?: string | null;
+    assignedAt?: string | null;
+    enRouteAt?: string | null;
+    onSiteAt?: string | null;
+    completedAt?: string | null;
+  } | null;
   customer: {
     name: string;
     companyName?: string | null;
@@ -203,12 +210,27 @@ export default function PublicJobTrackingPage() {
     );
   }
 
-  // Calculate timeline steps
+  const formatExactTime = (dateStr?: string | null) => {
+    if (!dateStr) return null;
+    try {
+      const d = new Date(dateStr);
+      if (isNaN(d.getTime())) return null;
+      return `${d.toLocaleDateString('en-US', {
+        month: 'short',
+        day: 'numeric',
+      })} · ${d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
+    } catch {
+      return null;
+    }
+  };
+
+  // Calculate timeline steps with exact timestamps
   const steps = [
     {
       id: 'RECEIVED',
       title: 'Request Confirmed',
       desc: 'Work order logged into dispatch system',
+      time: formatExactTime(job.timelineEvents?.confirmedAt || job.createdAt),
       isCompleted: true,
       isActive: job.status === 'UNSCHEDULED',
     },
@@ -216,6 +238,7 @@ export default function PublicJobTrackingPage() {
       id: 'ASSIGNED',
       title: 'Technician Assigned',
       desc: job.technician ? `${job.technician.name} assigned` : 'Assigning certified technician',
+      time: formatExactTime(job.timelineEvents?.assignedAt),
       isCompleted: ['SCHEDULED', 'DISPATCHED', 'EN_ROUTE', 'ON_SITE', 'COMPLETED'].includes(job.status),
       isActive: job.status === 'SCHEDULED' || job.status === 'DISPATCHED',
     },
@@ -223,6 +246,7 @@ export default function PublicJobTrackingPage() {
       id: 'EN_ROUTE',
       title: 'Technician En Route',
       desc: job.status === 'EN_ROUTE' ? 'Technician is driving to your property' : 'Scheduled transit to site',
+      time: formatExactTime(job.timelineEvents?.enRouteAt),
       isCompleted: ['ON_SITE', 'COMPLETED'].includes(job.status),
       isActive: job.status === 'EN_ROUTE',
     },
@@ -230,6 +254,7 @@ export default function PublicJobTrackingPage() {
       id: 'ON_SITE',
       title: 'Servicing on Site',
       desc: job.status === 'ON_SITE' ? 'Technician is actively working on unit' : 'On-site diagnostics and repair',
+      time: formatExactTime(job.timelineEvents?.onSiteAt),
       isCompleted: job.status === 'COMPLETED',
       isActive: job.status === 'ON_SITE',
     },
@@ -237,6 +262,7 @@ export default function PublicJobTrackingPage() {
       id: 'COMPLETED',
       title: 'Service Completed',
       desc: job.status === 'COMPLETED' ? 'Work finished & verified' : 'Final inspection and signoff',
+      time: formatExactTime(job.timelineEvents?.completedAt || (job.status === 'COMPLETED' ? job.updatedAt : null)),
       isCompleted: job.status === 'COMPLETED',
       isActive: false,
     },
@@ -400,39 +426,64 @@ export default function PublicJobTrackingPage() {
               const isCurrent = step.isActive;
 
               return (
-                <div key={idx} className="relative flex items-start gap-4">
-                  {/* Step Pin */}
-                  <div
-                    className={`absolute -left-6 top-0.5 w-5 h-5 rounded-full flex items-center justify-center transition-all ${
-                      isDone
-                        ? 'bg-emerald-500 text-black shadow-lg shadow-emerald-500/30'
-                        : isCurrent
-                        ? 'bg-blue-600 text-white ring-4 ring-blue-500/20 animate-pulse'
-                        : 'bg-slate-800 border border-slate-700 text-slate-500'
-                    }`}
-                  >
-                    {isDone ? (
-                      <CheckCircle2 className="w-3.5 h-3.5 stroke-[3]" />
-                    ) : (
-                      <span className="w-2 h-2 rounded-full bg-current" />
-                    )}
-                  </div>
-
-                  {/* Step Text */}
-                  <div className="space-y-0.5">
-                    <p
-                      className={`text-sm font-bold ${
+                <div key={idx} className="relative flex items-start justify-between gap-3">
+                  <div className="flex items-start gap-4 min-w-0">
+                    {/* Step Pin */}
+                    <div
+                      className={`absolute -left-6 top-0.5 w-5 h-5 rounded-full flex items-center justify-center transition-all ${
                         isDone
-                          ? 'text-white'
+                          ? 'bg-emerald-500 text-black shadow-lg shadow-emerald-500/30'
                           : isCurrent
-                          ? 'text-blue-400 font-extrabold'
-                          : 'text-slate-500'
+                          ? 'bg-blue-600 text-white ring-4 ring-blue-500/20 animate-pulse'
+                          : 'bg-slate-800 border border-slate-700 text-slate-500'
                       }`}
                     >
-                      {step.title}
-                    </p>
-                    <p className="text-xs text-slate-400 leading-relaxed">{step.desc}</p>
+                      {isDone ? (
+                        <CheckCircle2 className="w-3.5 h-3.5 stroke-[3]" />
+                      ) : (
+                        <span className="w-2 h-2 rounded-full bg-current" />
+                      )}
+                    </div>
+
+                    {/* Step Text */}
+                    <div className="space-y-0.5 min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <p
+                          className={`text-sm font-bold ${
+                            isDone
+                              ? 'text-white'
+                              : isCurrent
+                              ? 'text-blue-400 font-extrabold'
+                              : 'text-slate-500'
+                          }`}
+                        >
+                          {step.title}
+                        </p>
+                        {isCurrent && (
+                          <span className="px-1.5 py-0.2 rounded text-[10px] font-bold bg-blue-500/20 text-blue-400 border border-blue-500/30 uppercase">
+                            Current Stage
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-xs text-slate-400 leading-relaxed">{step.desc}</p>
+                    </div>
                   </div>
+
+                  {/* Exact Timestamp Tag */}
+                  {step.time ? (
+                    <div className="shrink-0 text-right">
+                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-800/90 border border-slate-700/80 font-mono text-[11px] font-semibold text-emerald-400 shadow-sm">
+                        <Clock className="w-3 h-3 text-emerald-400 shrink-0" />
+                        <span>{step.time}</span>
+                      </span>
+                    </div>
+                  ) : isCurrent ? (
+                    <div className="shrink-0 text-right">
+                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-500/10 border border-blue-500/20 font-mono text-[10px] font-bold text-blue-400">
+                        In Progress
+                      </span>
+                    </div>
+                  ) : null}
                 </div>
               );
             })}

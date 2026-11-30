@@ -28,6 +28,10 @@ import {
   Flame,
   Loader2,
   AlertTriangle,
+  ChevronDown,
+  ChevronUp,
+  Users,
+  Eye,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -139,6 +143,7 @@ function ScheduleContent() {
   const [dispatchReportedIssue, setDispatchReportedIssue] = useState('');
   const [aiRecommendation, setAiRecommendation] = useState<any | null>(null);
   const [isLoadingRecommendation, setIsLoadingRecommendation] = useState(false);
+  const [showEmergencyReassign, setShowEmergencyReassign] = useState(false);
   const [checkIns, setCheckIns] = useState<any[]>([]);
   const [isCheckInDrawerOpen, setIsCheckInDrawerOpen] = useState(false);
   const [isSimulateCheckInOpen, setIsSimulateCheckInOpen] = useState(false);
@@ -149,10 +154,24 @@ function ScheduleContent() {
   const [simulateFinishMinutes, setSimulateFinishMinutes] = useState(25);
   const [isSubmittingCheckIn, setIsSubmittingCheckIn] = useState(false);
 
+  // Modal 5: Technician Profile & Work Order History Modal
+  const [selectedTechForProfile, setSelectedTechForProfile] = useState<Technician | null>(null);
+  const [isTechProfileOpen, setIsTechProfileOpen] = useState(false);
+  const [techProfileJobs, setTechProfileJobs] = useState<Job[]>([]);
+  const [isLoadingTechProfile, setIsLoadingTechProfile] = useState(false);
+  const [techJobsFilterTab, setTechJobsFilterTab] = useState<'ALL' | 'ACTIVE' | 'COMPLETED' | 'CANCELLED'>('ALL');
+
   // Form states - New Job
   const [selectedCustId, setSelectedCustId] = useState('');
   const [selectedEquipId, setSelectedEquipId] = useState('');
   const [assignedTechId, setAssignedTechId] = useState('');
+  const [helperTechIds, setHelperTechIds] = useState<string[]>([]);
+
+  const handleToggleHelperTech = (techId: string) => {
+    setHelperTechIds((prev) =>
+      prev.includes(techId) ? prev.filter((id) => id !== techId) : [...prev, techId]
+    );
+  };
   const [jobTitle, setJobTitle] = useState('');
   const [jobPriority, setJobPriority] = useState<'EMERGENCY' | 'HIGH' | 'NORMAL' | 'LOW'>('NORMAL');
   const [jobStartTime, setJobStartTime] = useState('11:30');
@@ -270,6 +289,29 @@ function ScheduleContent() {
       const startIso = new Date(`${targetDate}T${jobStartTime}:00`).toISOString();
       const endIso = new Date(`${targetDate}T${jobEndTime}:00`).toISOString();
 
+      let finalNotes = jobNotes.trim();
+      finalNotes = finalNotes.replace(/\n?\[Crew:\s*(?:Assistant Techs?|Additional Crew)\s*-[^\]]+\]/gi, '').trim();
+      if (helperTechIds.length > 0) {
+        const helpers = technicians.filter((t) => helperTechIds.includes(t.id));
+        if (helpers.length > 0) {
+          const crewDetails = helpers
+            .map(
+              (h) =>
+                `${h.name} (${
+                  h.experienceLevel === 'APPRENTICE'
+                    ? 'Apprentice'
+                    : h.experienceLevel === 'MASTER_SPECIALIST'
+                    ? 'Specialist'
+                    : h.role?.name || 'Tech'
+                })`
+            )
+            .join(', ');
+          finalNotes = finalNotes
+            ? `${finalNotes}\n[Crew: Additional Crew - ${crewDetails}]`
+            : `[Crew: Additional Crew - ${crewDetails}]`;
+        }
+      }
+
       await apiRequest(`/jobs/${activeJobForDispatch.id}/dispatch`, {
         method: 'PATCH',
         body: JSON.stringify({
@@ -278,18 +320,24 @@ function ScheduleContent() {
           scheduledStart: startIso,
           scheduledEnd: endIso,
           priority: jobPriority,
-          notes: jobNotes.trim() || undefined,
+          notes: finalNotes || undefined,
           serviceAddress: dispatchServiceAddress.trim() || undefined,
           gateCode: dispatchGateCode.trim() || undefined,
           reportedIssue: dispatchReportedIssue.trim() || undefined,
         }),
       });
 
-      // Optimistic instant state update: Move job immediately to newly assigned technician lane!
+      // Optimistic instant state update: Move job immediately or update fields in place
       setJobs((prev) =>
         prev.map((j) => {
           if (j.id === activeJobForDispatch.id) {
             const newTech = technicians.find((t) => t.id === assignedTechId);
+            const isReassigningTech = Boolean(j.technicianId && assignedTechId && j.technicianId !== assignedTechId);
+            const preservedStatus =
+              !isReassigningTech && (j.status === 'EN_ROUTE' || j.status === 'ON_SITE' || j.status === 'COMPLETED')
+                ? j.status
+                : 'DISPATCHED';
+
             return {
               ...j,
               technicianId: assignedTechId,
@@ -303,8 +351,8 @@ function ScheduleContent() {
               serviceAddress: dispatchServiceAddress.trim() || j.serviceAddress,
               gateCode: dispatchGateCode.trim() || j.gateCode,
               reportedIssue: dispatchReportedIssue.trim() || j.reportedIssue,
-              notes: jobNotes.trim() || j.notes,
-              status: 'DISPATCHED' as any,
+              notes: finalNotes || j.notes,
+              status: preservedStatus as any,
             };
           }
           return j;
@@ -452,6 +500,24 @@ function ScheduleContent() {
       defaultEnd = `${String(e.getHours()).padStart(2, '0')}:${String(e.getMinutes()).padStart(2, '0')}`;
     }
 
+    const initialHelperIds: string[] = [];
+    if (cleanNotes) {
+      const helperMatch = cleanNotes.match(/\[Crew:\s*(?:Assistant Techs?|Additional Crew)\s*-\s*([^\]]+)\]/i);
+      if (helperMatch && helperMatch[1]) {
+        const rawNames = helperMatch[1]
+          .split(',')
+          .map((s) => s.replace(/\([^)]*\)/g, '').trim())
+          .filter(Boolean);
+        rawNames.forEach((name) => {
+          const matched = technicians.find((t) => t.name.toLowerCase().includes(name.toLowerCase()));
+          if (matched && !initialHelperIds.includes(matched.id)) {
+            initialHelperIds.push(matched.id);
+          }
+        });
+        cleanNotes = cleanNotes.replace(/\n?\[Crew:\s*(?:Assistant Techs?|Additional Crew)\s*-[^\]]+\]/gi, '').trim();
+      }
+    }
+    setHelperTechIds(initialHelperIds);
     setDetectedWindow(foundWindow);
     setJobStartTime(defaultStart);
     setJobEndTime(defaultEnd);
@@ -459,20 +525,42 @@ function ScheduleContent() {
     setDispatchServiceAddress(job.serviceAddress || job.customer?.address || '');
     setDispatchGateCode(job.gateCode || job.customer?.gateCode || '');
     setDispatchReportedIssue(job.reportedIssue || job.title || '');
+    setShowEmergencyReassign(false);
     setIsDispatchModalOpen(true);
 
-    // Fetch AI technician recommendations for this job
+    // Fetch AI technician recommendations for this job (only for jobs not already active or completed)
     setAiRecommendation(null);
-    setIsLoadingRecommendation(true);
-    apiRequest<any>(`/jobs/${job.id}/technician-recommendations`)
-      .then((res) => {
-        const list = Array.isArray(res) ? res : (res as any)?.data || [];
-        if (list && list.length > 0) {
-          setAiRecommendation(list[0]);
-        }
-      })
-      .catch((err) => console.warn('Could not load AI recommendations:', err))
-      .finally(() => setIsLoadingRecommendation(false));
+    if (job.status !== 'ON_SITE' && job.status !== 'EN_ROUTE' && job.status !== 'COMPLETED') {
+      setIsLoadingRecommendation(true);
+      apiRequest<any>(`/jobs/${job.id}/technician-recommendations`)
+        .then((res) => {
+          const list = Array.isArray(res) ? res : (res as any)?.data || [];
+          if (list && list.length > 0) {
+            setAiRecommendation(list[0]);
+          }
+        })
+        .catch((err) => console.warn('Could not load AI recommendations:', err))
+        .finally(() => setIsLoadingRecommendation(false));
+    } else {
+      setIsLoadingRecommendation(false);
+    }
+  };
+
+  const openTechnicianProfile = async (tech: Technician) => {
+    setSelectedTechForProfile(tech);
+    setIsTechProfileOpen(true);
+    setIsLoadingTechProfile(true);
+    setTechJobsFilterTab('ALL');
+    try {
+      const res = await apiRequest<Job[] | { data: Job[] }>(`/jobs?technicianId=${tech.id}`);
+      const list = Array.isArray(res) ? res : (res as any)?.data || [];
+      setTechProfileJobs(list);
+    } catch (err) {
+      console.error('Failed to load technician work orders:', err);
+      setTechProfileJobs([]);
+    } finally {
+      setIsLoadingTechProfile(false);
+    }
   };
 
   // Dedicated helper to smoothly center the card inside the scrollable <main> container
@@ -652,6 +740,8 @@ function ScheduleContent() {
         return <Badge variant="primary" dot>ON SITE</Badge>;
       case 'COMPLETED':
         return <Badge variant="success">COMPLETED</Badge>;
+      case 'CANCELLED':
+        return <Badge variant="danger">CANCELLED</Badge>;
       default:
         return <Badge variant="neutral">SCHEDULED</Badge>;
     }
@@ -903,15 +993,22 @@ function ScheduleContent() {
                 key={tech.id}
                 className="rounded-3xl bg-surface/90 border border-border flex flex-col overflow-hidden shadow-xl"
               >
-                {/* Swimlane Column Header */}
-                <div className="p-4 border-b border-border bg-surface-elevated/70 flex items-center justify-between">
+                {/* Swimlane Column Header (Click to open Technician Profile & Work Orders) */}
+                <div
+                  onClick={() => openTechnicianProfile(tech)}
+                  className="p-4 border-b border-border bg-surface-elevated/70 flex items-center justify-between cursor-pointer hover:bg-surface-elevated transition-colors group select-none"
+                  title={`Click to view ${tech.name}'s profile & work order history`}
+                >
                   <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-primary to-ai flex items-center justify-center text-white font-bold text-sm shadow-md">
+                    <div className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-primary to-ai flex items-center justify-center text-white font-bold text-sm shadow-md group-hover:scale-105 transition-transform">
                       {tech.name.charAt(0)}
                     </div>
                     <div>
                       <div className="flex items-center gap-1.5">
-                        <h3 className="font-bold text-white text-sm">{tech.name}</h3>
+                        <h3 className="font-bold text-white text-sm group-hover:text-primary transition-colors flex items-center gap-1">
+                          {tech.name}
+                          <ExternalLink className="w-3 h-3 text-muted group-hover:text-primary opacity-0 group-hover:opacity-100 transition-opacity" />
+                        </h3>
                         {techJobs.length > 0 && (
                           <span className="w-2 h-2 rounded-full bg-sky-400 animate-pulse" title="Active on job" />
                         )}
@@ -949,17 +1046,23 @@ function ScheduleContent() {
                     </div>
                   </div>
 
-                  {techJobs.length > 0 ? (
-                    <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-sky-500/20 text-sky-300 border border-sky-500/30 flex items-center gap-1">
-                      <Sparkles className="w-2.5 h-2.5" />
-                      {techJobs.length} {techJobs.length === 1 ? 'Job' : 'Jobs'}
+                  <div className="flex flex-col items-end gap-1.5">
+                    {techJobs.length > 0 ? (
+                      <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-sky-500/20 text-sky-300 border border-sky-500/30 flex items-center gap-1">
+                        <Sparkles className="w-2.5 h-2.5" />
+                        {techJobs.length} {techJobs.length === 1 ? 'Job' : 'Jobs'}
+                      </span>
+                    ) : (
+                      <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 flex items-center gap-1">
+                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                        Available
+                      </span>
+                    )}
+                    <span className="text-[10px] text-muted group-hover:text-accent font-semibold flex items-center gap-0.5 transition-colors">
+                      Profile
+                      <ChevronRight className="w-3 h-3 group-hover:translate-x-0.5 transition-transform" />
                     </span>
-                  ) : (
-                    <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 flex items-center gap-1">
-                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-                      Available
-                    </span>
-                  )}
+                  </div>
                 </div>
 
                 {/* Scheduled Jobs in this Lane */}
@@ -1029,6 +1132,40 @@ function ScheduleContent() {
                               <h4 className="font-bold text-white text-xs mt-1.5 line-clamp-2">
                                 {j.title}
                               </h4>
+                              {j.notes && (j.notes.includes('[Crew: Additional Crew -') || j.notes.includes('[Crew: Assistant Tech -')) && (() => {
+                                const match = j.notes.match(/\[Crew:\s*(?:Assistant Techs?|Additional Crew)\s*-\s*([^\]]+)\]/i);
+                                if (!match || !match[1]) return null;
+                                const rawMembers = match[1]
+                                  .split(',')
+                                  .map((s) => s.replace(/\([^)]*\)/g, '').trim())
+                                  .filter(Boolean);
+                                if (rawMembers.length === 0) return null;
+                                return (
+                                  <div className="flex flex-wrap items-center gap-1 mt-1.5">
+                                    <span className="text-[10px] text-sky-400 font-bold flex items-center gap-1">
+                                      <Users className="w-3 h-3 text-sky-400" />
+                                      <span>+ Crew ({rawMembers.length}):</span>
+                                    </span>
+                                    {rawMembers.map((name) => {
+                                      const helperTech = technicians.find((t) => t.name.toLowerCase().includes(name.toLowerCase()));
+                                      return (
+                                        <span
+                                          key={name}
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            if (helperTech) openTechnicianProfile(helperTech);
+                                          }}
+                                          className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded bg-sky-500/15 border border-sky-500/30 text-[10px] font-semibold text-sky-300 hover:bg-sky-500/25 cursor-pointer transition-colors"
+                                          title={`Click to view ${name}'s profile`}
+                                        >
+                                          <span>{name}</span>
+                                          <Eye className="w-2.5 h-2.5 opacity-60" />
+                                        </span>
+                                      );
+                                    })}
+                                  </div>
+                                );
+                              })()}
                               {j.scheduledDate && new Date(j.scheduledDate).toLocaleDateString('en-CA') !== selectedDate && (
                                 <span className="inline-block mt-1 text-[10px] bg-amber-500/20 text-amber-300 border border-amber-500/30 px-2 py-0.5 rounded font-mono font-medium">
                                   Active from {new Date(j.scheduledDate).toLocaleDateString([], { month: 'short', day: 'numeric' })}
@@ -1523,14 +1660,188 @@ function ScheduleContent() {
         isOpen={isDispatchModalOpen}
         onClose={() => setIsDispatchModalOpen(false)}
         title={
-          activeJobForDispatch?.status === 'UNSCHEDULED'
+          activeJobForDispatch?.status === 'ON_SITE'
+            ? `Active Work Order — ${activeJobForDispatch?.jobNumber || 'JOB'}`
+            : activeJobForDispatch?.status === 'EN_ROUTE'
+            ? `Technician In Transit — ${activeJobForDispatch?.jobNumber || 'JOB'}`
+            : activeJobForDispatch?.status === 'COMPLETED'
+            ? `Completed Work Order — ${activeJobForDispatch?.jobNumber || 'JOB'}`
+            : activeJobForDispatch?.status === 'UNSCHEDULED'
             ? `Dispatch ${activeJobForDispatch?.jobNumber || 'Work Order'}`
-            : `Reschedule ${activeJobForDispatch?.jobNumber || 'Work Order'}`
+            : `Manage Dispatch — ${activeJobForDispatch?.jobNumber || 'Work Order'}`
         }
-        description="Allocate work order to a technician lane, verify site access details, and lock in the customer arrival window."
+        description={
+          activeJobForDispatch?.status === 'ON_SITE'
+            ? 'Technician is currently on-site performing diagnostics or repair. Review or update site notes, access codes, and equipment details below.'
+            : activeJobForDispatch?.status === 'EN_ROUTE'
+            ? 'Technician is en route to the service location. Dispatch instructions and gate codes will be accessible upon arrival.'
+            : activeJobForDispatch?.status === 'COMPLETED'
+            ? 'This work order has been completed. Review job notes, technician resolution details, and service logs.'
+            : activeJobForDispatch?.status === 'UNSCHEDULED'
+            ? 'Allocate work order to a technician lane, verify site access details, and lock in the customer arrival window.'
+            : 'Update assigned technician, arrival window, or site instructions before tech departs.'
+        }
         maxWidth="2xl"
       >
         <form onSubmit={handleQuickDispatch} className="space-y-4">
+          {/* Live Contextual Status Banners */}
+          {activeJobForDispatch?.status === 'ON_SITE' && (
+            <div className="p-3.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+              <div className="flex items-center gap-2.5">
+                <span className="relative flex h-2.5 w-2.5 shrink-0">
+                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+                  <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500"></span>
+                </span>
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="font-bold text-emerald-300">Technician Currently On-Site</span>
+                    <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+                      LIVE IN PROGRESS
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-zinc-300 mt-0.5">
+                    {selectedTechObj?.name || activeJobForDispatch.technician?.name || 'Assigned Tech'} is servicing this unit at the customer premises.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={async () => {
+                  if (!activeJobForDispatch) return;
+                  await handleUpdateStatus(activeJobForDispatch.id, 'COMPLETED');
+                  setIsDispatchModalOpen(false);
+                }}
+                disabled={updatingJobId === activeJobForDispatch?.id}
+                className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center gap-1.5 transition-colors shadow-sm disabled:opacity-50 shrink-0 self-start sm:self-auto"
+              >
+                {updatingJobId === activeJobForDispatch?.id ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                )}
+                Mark Completed
+              </button>
+            </div>
+          )}
+
+          {activeJobForDispatch?.status === 'EN_ROUTE' && (
+            <div className="p-3.5 rounded-xl border border-sky-500/30 bg-sky-500/10 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+              <div className="flex items-center gap-2.5">
+                <span className="relative flex h-2.5 w-2.5 shrink-0">
+                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-sky-400 opacity-75"></span>
+                  <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-sky-500"></span>
+                </span>
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="font-bold text-sky-300">Technician In Transit</span>
+                    <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-sky-500/20 text-sky-300 border border-sky-500/30">
+                      EN ROUTE
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-zinc-300 mt-0.5">
+                    {selectedTechObj?.name || activeJobForDispatch.technician?.name || 'Assigned Tech'} is traveling to the customer location.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={async () => {
+                  if (!activeJobForDispatch) return;
+                  await handleUpdateStatus(activeJobForDispatch.id, 'ON_SITE');
+                  setIsDispatchModalOpen(false);
+                }}
+                disabled={updatingJobId === activeJobForDispatch?.id}
+                className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs flex items-center gap-1.5 transition-colors shadow-sm disabled:opacity-50 shrink-0 self-start sm:self-auto"
+              >
+                {updatingJobId === activeJobForDispatch?.id ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Wrench className="w-3.5 h-3.5" />
+                )}
+                Mark On Site
+              </button>
+            </div>
+          )}
+
+          {activeJobForDispatch?.status === 'COMPLETED' && (
+            <div className="p-3.5 rounded-xl border border-zinc-700 bg-zinc-900/70 flex items-center gap-3 text-xs text-zinc-300">
+              <div className="w-8 h-8 rounded-lg bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400 shrink-0">
+                <CheckCircle2 className="w-4 h-4" />
+              </div>
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="font-bold text-white">Work Order Completed</span>
+                  <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+                    RESOLVED
+                  </span>
+                </div>
+                <p className="text-[11px] text-muted-foreground mt-0.5">
+                  Service was successfully concluded. Resolution logs and technician history are archived below.
+                </p>
+              </div>
+            </div>
+          )}
+
+          {/* AI Technician Match Recommendation (Only displayed for Unscheduled or Pre-Route Dispatched jobs) */}
+          {activeJobForDispatch?.status !== 'ON_SITE' &&
+            activeJobForDispatch?.status !== 'EN_ROUTE' &&
+            activeJobForDispatch?.status !== 'COMPLETED' && (
+              <>
+                {isLoadingRecommendation ? (
+                  <div className="p-3 rounded-xl bg-surface border border-border text-xs text-muted flex items-center gap-2">
+                    <Loader2 className="w-3.5 h-3.5 animate-spin text-primary" />
+                    <span>Elijah Dispatcher calculating optimal technician match based on skills & availability...</span>
+                  </div>
+                ) : aiRecommendation ? (
+                  <div className="p-3.5 rounded-xl bg-gradient-to-r from-primary/20 via-blue-500/10 to-transparent border border-primary/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-sm">
+                    <div className="flex items-start gap-2.5">
+                      <div className="w-8 h-8 rounded-lg bg-primary/25 border border-primary/40 flex items-center justify-center text-primary shrink-0 mt-0.5">
+                        <Sparkles className="w-4 h-4 fill-primary" />
+                      </div>
+                      <div className="space-y-1">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="text-xs font-bold text-white">Elijah AI Match: {aiRecommendation.technician?.name}</span>
+                          <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 font-bold border border-emerald-500/30">
+                            {aiRecommendation.matchScore ? `${aiRecommendation.matchScore}% Match` : 'Top Match'}
+                          </span>
+                          {aiRecommendation.isSpecialist && (
+                            <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 font-bold border border-amber-500/30">
+                              ⭐ Specialist
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-[11px] text-slate-300">
+                          {aiRecommendation.why} · {aiRecommendation.distanceMiles} mi away · {aiRecommendation.jobsThatDay} job(s) today
+                        </p>
+                        {aiRecommendation.matchedSkills && aiRecommendation.matchedSkills.length > 0 && (
+                          <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
+                            <span className="text-[10px] text-muted font-bold">Skills Matched:</span>
+                            {aiRecommendation.matchedSkills.map((s: string) => (
+                              <span key={s} className="px-1.5 py-0.2 rounded text-[10px] font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/25">
+                                ✓ {s}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (aiRecommendation.technician?.id) {
+                          setAssignedTechId(aiRecommendation.technician.id);
+                        }
+                      }}
+                      className="px-3 py-1.5 rounded-lg bg-primary hover:bg-primary-hover text-white text-xs font-bold shadow-md transition-all shrink-0 flex items-center gap-1 self-start sm:self-auto"
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      Apply Match
+                    </button>
+                  </div>
+                ) : null}
+              </>
+            )}
+
           {/* Work Order Overview Card */}
           <div className="p-4 rounded-xl bg-surface border border-border space-y-3">
             {/* Header: Job Number & Priority & Status */}
@@ -1540,6 +1851,7 @@ function ScheduleContent() {
                   {activeJobForDispatch?.jobNumber || 'JOB'}
                 </span>
                 {getPriorityBadge(jobPriority)}
+                {activeJobForDispatch?.status && getStatusBadge(activeJobForDispatch.status)}
               </div>
               <span className="text-[11px] font-medium text-muted">
                 Created:{' '}
@@ -1567,7 +1879,7 @@ function ScheduleContent() {
                     href={`tel:${activeJobForDispatch.customer.phone}`}
                     className="text-primary hover:text-accent inline-flex items-center gap-1.5 text-xs mt-1"
                   >
-                    <Phone className="w-3 h-3" />
+                    <Phone className="w-3.5 h-3.5" />
                     {activeJobForDispatch.customer.phone}
                   </a>
                 )}
@@ -1671,282 +1983,566 @@ function ScheduleContent() {
             </div>
           </div>
 
-          {/* AI Technician Match Recommendation */}
-          {isLoadingRecommendation ? (
-            <div className="p-3 rounded-xl bg-surface border border-border text-xs text-muted flex items-center gap-2">
-              <Loader2 className="w-3.5 h-3.5 animate-spin text-primary" />
-              <span>Elijah Dispatcher calculating optimal technician match based on skills & availability...</span>
-            </div>
-          ) : aiRecommendation ? (
-            <div className="p-3.5 rounded-xl bg-gradient-to-r from-primary/20 via-blue-500/10 to-transparent border border-primary/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-sm">
-              <div className="flex items-start gap-2.5">
-                <div className="w-8 h-8 rounded-lg bg-primary/25 border border-primary/40 flex items-center justify-center text-primary shrink-0 mt-0.5">
-                  <Sparkles className="w-4 h-4 fill-primary" />
-                </div>
-                <div className="space-y-1">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="text-xs font-bold text-white">Elijah AI Match: {aiRecommendation.technician?.name}</span>
-                    <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 font-bold border border-emerald-500/30">
-                      {aiRecommendation.matchScore ? `${aiRecommendation.matchScore}% Match` : 'Top Match'}
-                    </span>
-                    {aiRecommendation.isSpecialist && (
-                      <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 font-bold border border-amber-500/30">
-                        ⭐ Specialist
-                      </span>
+          {/* Technician Assignment Section: Status-Aware */}
+          {activeJobForDispatch?.status === 'ON_SITE' ||
+          activeJobForDispatch?.status === 'EN_ROUTE' ||
+          activeJobForDispatch?.status === 'COMPLETED' ? (
+            /* Active / Completed Job: Dedicated Field Technician Card */
+            <div className="p-3.5 rounded-xl bg-surface border border-border space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-slate-300 uppercase tracking-wider flex items-center gap-1.5">
+                  <User className="w-3.5 h-3.5 text-accent" />
+                  Assigned Field Technician
+                </span>
+                {activeJobForDispatch.status !== 'COMPLETED' && (
+                  <button
+                    type="button"
+                    onClick={() => setShowEmergencyReassign(!showEmergencyReassign)}
+                    className="text-[11px] font-semibold text-amber-400 hover:text-amber-300 underline underline-offset-2 flex items-center gap-1"
+                  >
+                    {showEmergencyReassign ? (
+                      <>
+                        <ChevronUp className="w-3 h-3" />
+                        Keep Current Technician
+                      </>
+                    ) : (
+                      <>
+                        <AlertTriangle className="w-3 h-3" />
+                        Emergency Reassign
+                      </>
+                    )}
+                  </button>
+                )}
+              </div>
+
+              {selectedTechObj ? (
+                <div className="p-3 rounded-xl bg-surface-elevated border border-border flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3">
+                    <div className="w-9 h-9 rounded-xl bg-primary/20 border border-primary/40 flex items-center justify-center font-bold text-accent text-sm">
+                      {selectedTechObj.name.charAt(0)}
+                    </div>
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <span className="font-bold text-white text-sm">{selectedTechObj.name}</span>
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                            activeJobForDispatch.status === 'ON_SITE'
+                              ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30'
+                              : activeJobForDispatch.status === 'EN_ROUTE'
+                              ? 'bg-sky-500/20 text-sky-300 border-sky-500/30'
+                              : 'bg-zinc-800 text-zinc-400 border-zinc-700'
+                          }`}
+                        >
+                          {activeJobForDispatch.status === 'ON_SITE'
+                            ? 'On Site Now'
+                            : activeJobForDispatch.status === 'EN_ROUTE'
+                            ? 'Traveling to Site'
+                            : 'Completed'}
+                        </span>
+                      </div>
+                      <p className="text-xs text-muted">
+                        {selectedTechObj.email} {selectedTechObj.phone ? `· ${selectedTechObj.phone}` : ''}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => openTechnicianProfile(selectedTechObj)}
+                      className="px-2.5 py-1.5 rounded-lg bg-surface border border-border hover:border-primary text-xs text-primary hover:text-white flex items-center gap-1.5 transition-colors shadow-sm"
+                    >
+                      <Eye className="w-3.5 h-3.5" />
+                      <span>View Profile</span>
+                    </button>
+                    {selectedTechObj.phone && (
+                      <a
+                        href={`tel:${selectedTechObj.phone}`}
+                        className="px-2.5 py-1.5 rounded-lg bg-surface border border-border hover:border-emerald-500 text-xs text-slate-200 hover:text-white flex items-center gap-1.5 transition-colors shrink-0"
+                      >
+                        <Phone className="w-3 h-3 text-emerald-400" />
+                        <span className="hidden sm:inline">Call Tech</span>
+                      </a>
                     )}
                   </div>
-                  <p className="text-[11px] text-slate-300">
-                    {aiRecommendation.why} · {aiRecommendation.distanceMiles} mi away · {aiRecommendation.jobsThatDay} job(s) today
-                  </p>
-                  {aiRecommendation.matchedSkills && aiRecommendation.matchedSkills.length > 0 && (
-                    <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
-                      <span className="text-[10px] text-muted font-bold">Skills Matched:</span>
-                      {aiRecommendation.matchedSkills.map((s: string) => (
-                        <span key={s} className="px-1.5 py-0.2 rounded text-[10px] font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/25">
-                          ✓ {s}
+                </div>
+              ) : (
+                <p className="text-xs text-muted">No technician assigned.</p>
+              )}
+
+              {/* Collapsible Emergency Reassign Dropdown */}
+              {showEmergencyReassign && (
+                <div className="pt-2 border-t border-border space-y-2">
+                  <div className="p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs flex items-start gap-2">
+                    <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-400" />
+                    <span>
+                      <strong>Caution:</strong> Tech is already {activeJobForDispatch.status === 'ON_SITE' ? 'on-site' : 'traveling'}. Reassigning will notify the current technician to stand down and route a new technician to this location.
+                    </span>
+                  </div>
+                  <select
+                    value={assignedTechId}
+                    onChange={(e) => setAssignedTechId(e.target.value)}
+                    required
+                    className="w-full px-3.5 py-2.5 bg-surface border border-amber-500/50 rounded-xl text-xs text-white focus:outline-none focus:border-amber-400"
+                  >
+                    <option value="">-- Choose New Field Technician --</option>
+                    <optgroup label="⚡ Certified Field Technicians (Recommended)">
+                      {sortedTechnicians
+                        .filter((t) => t.role?.slug === 'technician' || t.role?.name?.toLowerCase().includes('tech'))
+                        .map((t) => (
+                          <option key={t.id} value={t.id}>
+                            ⚡ {t.name} (Field Technician{t.skills && t.skills.length > 0 ? ` · ${t.skills.slice(0, 2).join(', ')}` : ''})
+                          </option>
+                        ))}
+                    </optgroup>
+                    {sortedTechnicians.some((t) => t.role?.slug !== 'technician' && !t.role?.name?.toLowerCase().includes('tech')) && (
+                      <optgroup label="👤 Office & Management (Backup Only)">
+                        {sortedTechnicians
+                          .filter((t) => t.role?.slug !== 'technician' && !t.role?.name?.toLowerCase().includes('tech'))
+                          .map((t) => (
+                            <option key={t.id} value={t.id}>
+                              👤 {t.name} ({t.role?.name || 'Office'})
+                            </option>
+                          ))}
+                      </optgroup>
+                    )}
+                  </select>
+                </div>
+              )}
+            </div>
+          ) : (
+            /* Standard Technician Selector for Unscheduled / Dispatched Jobs */
+            <div>
+              <div className="flex items-center justify-between mb-1.5">
+                <label className="text-xs font-bold text-slate-300 uppercase tracking-wider">
+                  Assign Field Technician *
+                </label>
+                <span className="text-[11px] text-muted">
+                  {sortedTechnicians.filter((t) => t.role?.slug === 'technician').length} certified tech(s) available
+                </span>
+              </div>
+              <select
+                value={assignedTechId}
+                onChange={(e) => setAssignedTechId(e.target.value)}
+                required
+                className="w-full px-3.5 py-2.5 bg-surface border border-border rounded-xl text-xs text-white focus:outline-none focus:border-primary"
+              >
+                <option value="">-- Choose Field Technician --</option>
+                <optgroup label="⚡ Certified Field Technicians (Recommended)">
+                  {sortedTechnicians
+                    .filter((t) => t.role?.slug === 'technician' || t.role?.name?.toLowerCase().includes('tech'))
+                    .map((t) => (
+                      <option key={t.id} value={t.id}>
+                        ⚡ {t.name} (Field Technician{t.skills && t.skills.length > 0 ? ` · ${t.skills.slice(0, 2).join(', ')}` : ''})
+                      </option>
+                    ))}
+                </optgroup>
+                {sortedTechnicians.some((t) => t.role?.slug !== 'technician' && !t.role?.name?.toLowerCase().includes('tech')) && (
+                  <optgroup label="👤 Office & Management (Backup Only)">
+                    {sortedTechnicians
+                      .filter((t) => t.role?.slug !== 'technician' && !t.role?.name?.toLowerCase().includes('tech'))
+                      .map((t) => (
+                        <option key={t.id} value={t.id}>
+                          👤 {t.name} ({t.role?.name || 'Office'})
+                        </option>
+                      ))}
+                  </optgroup>
+                )}
+              </select>
+
+              {selectedTechObj && (
+                <div className="mt-2 p-2.5 rounded-xl bg-surface border border-border text-xs space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2.5">
+                      <div className="w-7 h-7 rounded-lg bg-primary/20 border border-primary/40 flex items-center justify-center font-bold text-accent text-xs">
+                        {selectedTechObj.name.charAt(0)}
+                      </div>
+                      <div>
+                        <p className="font-semibold text-white">{selectedTechObj.name}</p>
+                        <p className="text-[11px] text-muted">
+                          {selectedTechObj.email}{' '}
+                          {selectedTechObj.phone ? `· ${selectedTechObj.phone}` : ''}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => openTechnicianProfile(selectedTechObj)}
+                        className="px-2 py-0.5 rounded-lg bg-surface-elevated hover:bg-surface border border-border text-[11px] font-semibold text-primary flex items-center gap-1 transition-colors"
+                      >
+                        <Eye className="w-3 h-3" />
+                        <span>Profile</span>
+                      </button>
+                      <span
+                        className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full border ${
+                          selectedTechObj.role?.slug === 'technician'
+                            ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20'
+                            : 'bg-surface-elevated text-muted border-border'
+                        }`}
+                      >
+                        {selectedTechObj.role?.name || 'Staff'}
+                      </span>
+                    </div>
+                  </div>
+
+                  {selectedTechObj.skills && selectedTechObj.skills.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1 pt-1 border-t border-border/40">
+                      <span className="text-[10px] text-muted font-bold mr-1">Skills:</span>
+                      {selectedTechObj.skills.map((s) => (
+                        <span key={s} className="px-1.5 py-0.2 rounded text-[10px] font-semibold bg-primary/15 text-accent border border-primary/20">
+                          ⚡ {s}
                         </span>
                       ))}
                     </div>
                   )}
                 </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  if (aiRecommendation.technician?.id) {
-                    setAssignedTechId(aiRecommendation.technician.id);
-                  }
-                }}
-                className="px-3 py-1.5 rounded-lg bg-primary hover:bg-primary-hover text-white text-xs font-bold shadow-md transition-all shrink-0 flex items-center gap-1 self-start sm:self-auto"
-              >
-                <CheckCircle2 className="w-3.5 h-3.5" />
-                Apply Match
-              </button>
+              )}
             </div>
-          ) : null}
+          )}
 
-          {/* Select Field Technician */}
-          <div>
-            <div className="flex items-center justify-between mb-1.5">
-              <label className="text-xs font-bold text-slate-300 uppercase tracking-wider">
-                Assign Field Technician *
-              </label>
-              <span className="text-[11px] text-muted">
-                {sortedTechnicians.filter((t) => t.role?.slug === 'technician').length} certified tech(s) available
+          {/* Multi-Technician Support: Additional Crew & Helpers (Multi-Person Crew: 2, 3 or more!) */}
+          <div className="p-4 rounded-xl bg-surface border border-border space-y-3">
+            <div className="flex items-center justify-between">
+              <div>
+                <label className="text-xs font-bold text-slate-300 uppercase tracking-wider flex items-center gap-1.5">
+                  <Users className="w-3.5 h-3.5 text-sky-400" />
+                  <span>Additional Crew & Helper Technicians (Optional)</span>
+                </label>
+                <p className="text-[10px] text-muted mt-0.5">
+                  Select 1, 2, 3 or more technicians for team installations, large jobs, or apprentice ride-alongs
+                </p>
+              </div>
+
+              <span
+                className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full border ${
+                  helperTechIds.length === 0
+                    ? 'bg-surface-elevated text-slate-400 border-border'
+                    : 'bg-sky-500/20 text-sky-300 border-sky-500/30'
+                }`}
+              >
+                {helperTechIds.length === 0
+                  ? 'Solo Technician (1 Tech)'
+                  : `${helperTechIds.length + 1}-Person Crew Allocated`}
               </span>
             </div>
-            <select
-              value={assignedTechId}
-              onChange={(e) => setAssignedTechId(e.target.value)}
-              required
-              className="w-full px-3.5 py-2.5 bg-surface border border-border rounded-xl text-xs text-white focus:outline-none focus:border-primary"
-            >
-              <option value="">-- Choose Field Technician --</option>
-              <optgroup label="⚡ Certified Field Technicians (Recommended)">
-                {sortedTechnicians
-                  .filter((t) => t.role?.slug === 'technician' || t.role?.name?.toLowerCase().includes('tech'))
-                  .map((t) => (
-                    <option key={t.id} value={t.id}>
-                      ⚡ {t.name} (Field Technician{t.skills && t.skills.length > 0 ? ` · ${t.skills.slice(0, 2).join(', ')}` : ''})
-                    </option>
-                  ))}
-              </optgroup>
-              {sortedTechnicians.some((t) => t.role?.slug !== 'technician' && !t.role?.name?.toLowerCase().includes('tech')) && (
-                <optgroup label="👤 Office & Management (Backup Only)">
-                  {sortedTechnicians
-                    .filter((t) => t.role?.slug !== 'technician' && !t.role?.name?.toLowerCase().includes('tech'))
-                    .map((t) => (
-                      <option key={t.id} value={t.id}>
-                        👤 {t.name} ({t.role?.name || 'Office'})
-                      </option>
-                    ))}
-                </optgroup>
-              )}
-            </select>
 
-            {selectedTechObj && (
-              <div className="mt-2 p-2.5 rounded-xl bg-surface border border-border text-xs space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2.5">
-                    <div className="w-7 h-7 rounded-lg bg-primary/20 border border-primary/40 flex items-center justify-center font-bold text-accent text-xs">
-                      {selectedTechObj.name.charAt(0)}
-                    </div>
-                    <div>
-                      <p className="font-semibold text-white">{selectedTechObj.name}</p>
-                      <p className="text-[11px] text-muted">
-                        {selectedTechObj.email}{' '}
-                        {selectedTechObj.phone ? `· ${selectedTechObj.phone}` : ''}
-                      </p>
-                    </div>
-                  </div>
-                  <span
-                    className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full border ${
-                      selectedTechObj.role?.slug === 'technician'
-                        ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20'
-                        : 'bg-surface-elevated text-muted border-border'
-                    }`}
-                  >
-                    {selectedTechObj.role?.name || 'Staff'}
+            {/* Selected Active Helpers Tags */}
+            {helperTechIds.length > 0 && (
+              <div className="space-y-1">
+                <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">
+                  Assigned Additional Crew ({helperTechIds.length}):
+                </span>
+                <div className="flex flex-wrap gap-1.5">
+                  {helperTechIds.map((id) => {
+                    const tech = technicians.find((t) => t.id === id);
+                    if (!tech) return null;
+                    return (
+                      <span
+                        key={id}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold bg-sky-500/20 text-sky-200 border border-sky-500/30 shadow-sm"
+                      >
+                        <Users className="w-3 h-3 text-sky-400" />
+                        <span>{tech.name}</span>
+                        <span className="text-[10px] text-sky-300/80">
+                          ({tech.experienceLevel === 'APPRENTICE' ? 'Apprentice' : tech.experienceLevel === 'MASTER_SPECIALIST' ? 'Specialist' : tech.role?.name || 'Tech'})
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => handleToggleHelperTech(id)}
+                          className="ml-1 text-sky-300 hover:text-white font-bold text-xs"
+                          title="Remove from crew"
+                        >
+                          ×
+                        </button>
+                      </span>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* Quick Multi-Select Technician Grid */}
+            <div className="space-y-1.5">
+              <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">
+                Click to Add / Remove Crew Members:
+              </span>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-48 overflow-y-auto pr-1">
+                {sortedTechnicians
+                  .filter((t) => t.id !== assignedTechId)
+                  .map((t) => {
+                    const isSelected = helperTechIds.includes(t.id);
+                    return (
+                      <button
+                        key={t.id}
+                        type="button"
+                        onClick={() => handleToggleHelperTech(t.id)}
+                        className={`p-2.5 rounded-xl border text-left transition-all flex items-center justify-between gap-2 text-xs ${
+                          isSelected
+                            ? 'bg-sky-500/20 border-sky-500 text-white shadow-sm ring-1 ring-sky-500/40'
+                            : 'bg-surface-elevated/60 border-border/80 text-slate-300 hover:bg-surface-elevated hover:border-slate-500'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <div
+                            className={`w-7 h-7 rounded-lg flex items-center justify-center font-bold text-xs shrink-0 ${
+                              isSelected
+                                ? 'bg-sky-500 text-white'
+                                : 'bg-primary/10 text-primary border border-primary/20'
+                            }`}
+                          >
+                            {isSelected ? '✓' : t.name.charAt(0)}
+                          </div>
+                          <div className="min-w-0">
+                            <p className="font-semibold truncate text-xs">{t.name}</p>
+                            <p className="text-[10px] text-muted truncate">
+                              {t.experienceLevel === 'APPRENTICE'
+                                ? 'Apprentice'
+                                : t.experienceLevel === 'MASTER_SPECIALIST'
+                                ? '⭐ Specialist'
+                                : t.role?.name || 'Technician'}
+                              {t.skills && t.skills.length > 0 ? ` · ${t.skills.slice(0, 2).join(', ')}` : ''}
+                            </p>
+                          </div>
+                        </div>
+
+                        <span
+                          className={`text-[10px] font-bold px-2 py-0.5 rounded-md shrink-0 border ${
+                            isSelected
+                              ? 'bg-sky-500 text-white border-sky-400'
+                              : 'bg-surface text-slate-400 border-border'
+                          }`}
+                        >
+                          {isSelected ? 'Added' : '+ Add'}
+                        </span>
+                      </button>
+                    );
+                  })}
+              </div>
+            </div>
+
+            {/* Crew Allocation Summary */}
+            {helperTechIds.length > 0 && (
+              <div className="p-3 rounded-lg bg-sky-500/10 border border-sky-500/25 text-[11px] text-sky-200 flex items-start gap-2.5">
+                <Users className="w-4 h-4 text-sky-400 shrink-0 mt-0.5" />
+                <div className="flex-1">
+                  <span className="font-bold text-white">
+                    {helperTechIds.length + 1}-Person Crew Configured:{' '}
+                  </span>
+                  <span>
+                    <strong className="text-white">{selectedTechObj?.name || 'Lead Tech'}</strong> will lead diagnostics, safety compliance, and customer sign-off. Supported on-site by{' '}
+                    <strong className="text-sky-300">
+                      {technicians
+                        .filter((t) => helperTechIds.includes(t.id))
+                        .map((t) => t.name)
+                        .join(', ')}
+                    </strong>
+                    . All crew members will be synced on the dispatch board and mobile portal.
                   </span>
                 </div>
-
-                {selectedTechObj.skills && selectedTechObj.skills.length > 0 && (
-                  <div className="flex flex-wrap items-center gap-1 pt-1 border-t border-border/40">
-                    <span className="text-[10px] text-muted font-bold mr-1">Skills:</span>
-                    {selectedTechObj.skills.map((s) => (
-                      <span key={s} className="px-1.5 py-0.2 rounded text-[10px] font-semibold bg-primary/15 text-accent border border-primary/20">
-                        ⚡ {s}
-                      </span>
-                    ))}
-                  </div>
-                )}
               </div>
             )}
           </div>
 
-          {/* Scheduled Arrival Window Section */}
-          <div className="space-y-2">
-            <div className="flex items-center justify-between">
-              <label className="text-xs font-bold text-slate-300 uppercase tracking-wider">
-                Scheduled Arrival Window *
-              </label>
-              <span className="text-[11px] text-muted">Customer 2-4 hour appointment window</span>
-            </div>
+          {/* Scheduled Arrival Window Section: Status-Aware */}
+          {activeJobForDispatch?.status === 'ON_SITE' ||
+          activeJobForDispatch?.status === 'EN_ROUTE' ||
+          activeJobForDispatch?.status === 'COMPLETED' ? (
+            /* Active / Completed Job: Locked Read-Only Confirmation Card */
+            <div className="p-3.5 rounded-xl bg-surface border border-border space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-slate-300 uppercase tracking-wider flex items-center gap-1.5">
+                  <Clock className="w-3.5 h-3.5 text-accent" />
+                  {activeJobForDispatch.status === 'ON_SITE'
+                    ? 'Arrival Window (Fulfilled)'
+                    : activeJobForDispatch.status === 'EN_ROUTE'
+                    ? 'Arrival Window (In Transit)'
+                    : 'Arrival Window (Concluded)'}
+                </span>
+                <span
+                  className={`text-[11px] font-semibold flex items-center gap-1.5 ${
+                    activeJobForDispatch.status === 'ON_SITE'
+                      ? 'text-emerald-400'
+                      : activeJobForDispatch.status === 'EN_ROUTE'
+                      ? 'text-sky-400'
+                      : 'text-zinc-400'
+                  }`}
+                >
+                  {activeJobForDispatch.status === 'ON_SITE' ? (
+                    <>
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      Tech Arrived On Site
+                    </>
+                  ) : activeJobForDispatch.status === 'EN_ROUTE' ? (
+                    <>
+                      <Truck className="w-3.5 h-3.5" />
+                      En Route to Site
+                    </>
+                  ) : (
+                    <>
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      Work Completed
+                    </>
+                  )}
+                </span>
+              </div>
 
-            {/* 1-Click Customer Preference Banner */}
-            {detectedWindow && (
-              <div className="flex items-center justify-between p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs">
-                <div className="flex items-center gap-2">
-                  <Clock className="w-4 h-4 text-amber-400 shrink-0" />
-                  <span>
-                    <strong>Customer Requested:</strong> {detectedWindow}
-                  </span>
+              <div className="flex items-center justify-between p-2.5 rounded-lg bg-surface-elevated border border-border text-xs">
+                <div className="flex items-center gap-2 text-white">
+                  <CalendarDays className="w-4 h-4 text-primary shrink-0" />
+                  <span className="font-semibold">{dispatchDate}</span>
+                  <span className="text-muted">·</span>
+                  <span className="font-mono text-accent">{jobStartTime} - {jobEndTime}</span>
                 </div>
+                <span className="text-[11px] text-muted">
+                  Appointment Locked
+                </span>
+              </div>
+            </div>
+          ) : (
+            /* Standard Arrival Window Selector for Unscheduled / Dispatched Jobs */
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <label className="text-xs font-bold text-slate-300 uppercase tracking-wider">
+                  Scheduled Arrival Window *
+                </label>
+                <span className="text-[11px] text-muted">Customer 2-4 hour appointment window</span>
+              </div>
+
+              {/* 1-Click Customer Preference Banner */}
+              {detectedWindow && (
+                <div className="flex items-center justify-between p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs">
+                  <div className="flex items-center gap-2">
+                    <Clock className="w-4 h-4 text-amber-400 shrink-0" />
+                    <span>
+                      <strong>Customer Requested:</strong> {detectedWindow}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const lower = detectedWindow.toLowerCase();
+                      if (lower.includes('morning') || lower.includes('8:00')) {
+                        setJobStartTime('08:00');
+                        setJobEndTime('12:00');
+                      } else if (lower.includes('afternoon') || lower.includes('12:00')) {
+                        setJobStartTime('12:00');
+                        setJobEndTime('16:00');
+                      } else if (
+                        lower.includes('evening') ||
+                        lower.includes('4:00') ||
+                        lower.includes('16:00')
+                      ) {
+                        setJobStartTime('16:00');
+                        setJobEndTime('20:00');
+                      }
+                    }}
+                    className="px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-[11px] transition-colors"
+                  >
+                    Apply Window
+                  </button>
+                </div>
+              )}
+
+              {/* Quick Preset Buttons */}
+              <div className="flex flex-wrap gap-1.5">
                 <button
                   type="button"
                   onClick={() => {
-                    const lower = detectedWindow.toLowerCase();
-                    if (lower.includes('morning') || lower.includes('8:00')) {
-                      setJobStartTime('08:00');
-                      setJobEndTime('12:00');
-                    } else if (lower.includes('afternoon') || lower.includes('12:00')) {
-                      setJobStartTime('12:00');
-                      setJobEndTime('16:00');
-                    } else if (
-                      lower.includes('evening') ||
-                      lower.includes('4:00') ||
-                      lower.includes('16:00')
-                    ) {
-                      setJobStartTime('16:00');
-                      setJobEndTime('20:00');
-                    }
+                    setJobStartTime('08:00');
+                    setJobEndTime('12:00');
                   }}
-                  className="px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-[11px] transition-colors"
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors ${
+                    jobStartTime === '08:00' && jobEndTime === '12:00'
+                      ? 'bg-primary/20 text-accent border-primary'
+                      : 'bg-surface text-slate-300 border-border hover:bg-surface-elevated'
+                  }`}
                 >
-                  Apply Window
+                  Morning (8 AM - 12 PM)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setJobStartTime('12:00');
+                    setJobEndTime('16:00');
+                  }}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors ${
+                    jobStartTime === '12:00' && jobEndTime === '16:00'
+                      ? 'bg-primary/20 text-accent border-primary'
+                      : 'bg-surface text-slate-300 border-border hover:bg-surface-elevated'
+                  }`}
+                >
+                  Afternoon (12 PM - 4 PM)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setJobStartTime('16:00');
+                    setJobEndTime('20:00');
+                  }}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors ${
+                    jobStartTime === '16:00' && jobEndTime === '20:00'
+                      ? 'bg-primary/20 text-accent border-primary'
+                      : 'bg-surface text-slate-300 border-border hover:bg-surface-elevated'
+                  }`}
+                >
+                  Evening (4 PM - 8 PM)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const now = new Date();
+                    const startH = String(now.getHours()).padStart(2, '0');
+                    const startM = String(now.getMinutes()).padStart(2, '0');
+                    const endH = String((now.getHours() + 2) % 24).padStart(2, '0');
+                    setJobStartTime(`${startH}:${startM}`);
+                    setJobEndTime(`${endH}:${startM}`);
+                  }}
+                  className="px-2.5 py-1 rounded-lg text-[11px] font-semibold border border-rose-500/30 bg-rose-500/10 text-rose-300 hover:bg-rose-500/20 transition-colors"
+                >
+                  ⚡ ASAP (Next 2 Hours)
                 </button>
               </div>
-            )}
 
-            {/* Quick Preset Buttons */}
-            <div className="flex flex-wrap gap-1.5">
-              <button
-                type="button"
-                onClick={() => {
-                  setJobStartTime('08:00');
-                  setJobEndTime('12:00');
-                }}
-                className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors ${
-                  jobStartTime === '08:00' && jobEndTime === '12:00'
-                    ? 'bg-primary/20 text-accent border-primary'
-                    : 'bg-surface text-slate-300 border-border hover:bg-surface-elevated'
-                }`}
-              >
-                Morning (8 AM - 12 PM)
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setJobStartTime('12:00');
-                  setJobEndTime('16:00');
-                }}
-                className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors ${
-                  jobStartTime === '12:00' && jobEndTime === '16:00'
-                    ? 'bg-primary/20 text-accent border-primary'
-                    : 'bg-surface text-slate-300 border-border hover:bg-surface-elevated'
-                }`}
-              >
-                Afternoon (12 PM - 4 PM)
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setJobStartTime('16:00');
-                  setJobEndTime('20:00');
-                }}
-                className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors ${
-                  jobStartTime === '16:00' && jobEndTime === '20:00'
-                    ? 'bg-primary/20 text-accent border-primary'
-                    : 'bg-surface text-slate-300 border-border hover:bg-surface-elevated'
-                }`}
-              >
-                Evening (4 PM - 8 PM)
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  const now = new Date();
-                  const startH = String(now.getHours()).padStart(2, '0');
-                  const startM = String(now.getMinutes()).padStart(2, '0');
-                  const endH = String((now.getHours() + 2) % 24).padStart(2, '0');
-                  setJobStartTime(`${startH}:${startM}`);
-                  setJobEndTime(`${endH}:${startM}`);
-                }}
-                className="px-2.5 py-1 rounded-lg text-[11px] font-semibold border border-rose-500/30 bg-rose-500/10 text-rose-300 hover:bg-rose-500/20 transition-colors"
-              >
-                ⚡ ASAP (Next 2 Hours)
-              </button>
-            </div>
+              {/* Date and Time Window Inputs */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
+                <div>
+                  <label className="text-[11px] font-bold text-muted block mb-1">
+                    Dispatch Date
+                  </label>
+                  <Input
+                    type="date"
+                    required
+                    value={dispatchDate}
+                    onChange={(e) => setDispatchDate(e.target.value)}
+                  />
+                </div>
 
-            {/* Date and Time Window Inputs */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
-              <div>
-                <label className="text-[11px] font-bold text-muted block mb-1">
-                  Dispatch Date
-                </label>
-                <Input
-                  type="date"
-                  required
-                  value={dispatchDate}
-                  onChange={(e) => setDispatchDate(e.target.value)}
-                />
-              </div>
+                <div>
+                  <label className="text-[11px] font-bold text-muted block mb-1">
+                    Start Window
+                  </label>
+                  <Input
+                    type="time"
+                    required
+                    value={jobStartTime}
+                    onChange={(e) => setJobStartTime(e.target.value)}
+                  />
+                </div>
 
-              <div>
-                <label className="text-[11px] font-bold text-muted block mb-1">
-                  Start Window
-                </label>
-                <Input
-                  type="time"
-                  required
-                  value={jobStartTime}
-                  onChange={(e) => setJobStartTime(e.target.value)}
-                />
-              </div>
-
-              <div>
-                <label className="text-[11px] font-bold text-muted block mb-1">
-                  End Window
-                </label>
-                <Input
-                  type="time"
-                  required
-                  value={jobEndTime}
-                  onChange={(e) => setJobEndTime(e.target.value)}
-                />
+                <div>
+                  <label className="text-[11px] font-bold text-muted block mb-1">
+                    End Window
+                  </label>
+                  <Input
+                    type="time"
+                    required
+                    value={jobEndTime}
+                    onChange={(e) => setJobEndTime(e.target.value)}
+                  />
+                </div>
               </div>
             </div>
-          </div>
+          )}
 
           {/* Special Technician Field Instructions */}
           <div>
@@ -1966,22 +2562,103 @@ function ScheduleContent() {
           </div>
 
           {/* Modal Actions */}
-          <div className="flex items-center justify-between pt-3 border-t border-border">
-            <span className="text-[11px] text-muted hidden sm:inline">
-              Sends live SMS tracking notification to customer upon dispatch.
-            </span>
-            <div className="flex items-center gap-3 ml-auto">
+          <div className="flex items-center justify-between pt-3 border-t border-border gap-2 flex-wrap">
+            <div className="text-[11px] text-muted hidden sm:flex items-center gap-1.5">
+              {activeJobForDispatch?.status === 'ON_SITE' ? (
+                <span className="text-emerald-400 font-medium flex items-center gap-1">
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  Real-time updates sync directly to technician.
+                </span>
+              ) : activeJobForDispatch?.status === 'EN_ROUTE' ? (
+                <span className="text-sky-400 font-medium flex items-center gap-1">
+                  <Truck className="w-3.5 h-3.5" />
+                  Access codes will be accessible upon tech arrival.
+                </span>
+              ) : activeJobForDispatch?.status === 'COMPLETED' ? (
+                <span className="text-zinc-400 font-medium flex items-center gap-1">
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  Work order history archived.
+                </span>
+              ) : (
+                <span>Sends live SMS tracking notification to customer upon dispatch.</span>
+              )}
+            </div>
+
+            <div className="flex items-center gap-2.5 ml-auto">
               <Button type="button" variant="ghost" onClick={() => setIsDispatchModalOpen(false)}>
-                Cancel
+                {activeJobForDispatch?.status === 'COMPLETED' ? 'Close' : 'Cancel'}
               </Button>
-              <Button
-                type="submit"
-                isLoading={isSubmitting}
-                className="bg-primary hover:bg-primary-hover shadow-lg shadow-primary-glow font-bold"
-              >
-                <Truck className="w-4 h-4 mr-1.5" />
-                {activeJobForDispatch?.status === 'UNSCHEDULED' ? 'Confirm Dispatch' : 'Update & Reassign'}
-              </Button>
+
+              {/* Status Quick-Progression Buttons in Footer */}
+              {activeJobForDispatch?.status === 'ON_SITE' && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    if (!activeJobForDispatch) return;
+                    await handleUpdateStatus(activeJobForDispatch.id, 'COMPLETED');
+                    setIsDispatchModalOpen(false);
+                  }}
+                  disabled={updatingJobId === activeJobForDispatch?.id}
+                  className="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center gap-1.5 transition-colors shadow-md shadow-emerald-950/40 disabled:opacity-50"
+                >
+                  {updatingJobId === activeJobForDispatch?.id ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                  )}
+                  Complete Work Order
+                </button>
+              )}
+
+              {activeJobForDispatch?.status === 'EN_ROUTE' && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    if (!activeJobForDispatch) return;
+                    await handleUpdateStatus(activeJobForDispatch.id, 'ON_SITE');
+                    setIsDispatchModalOpen(false);
+                  }}
+                  disabled={updatingJobId === activeJobForDispatch?.id}
+                  className="px-3 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs flex items-center gap-1.5 transition-colors shadow-md shadow-blue-950/40 disabled:opacity-50"
+                >
+                  {updatingJobId === activeJobForDispatch?.id ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Wrench className="w-3.5 h-3.5" />
+                  )}
+                  Mark On Site
+                </button>
+              )}
+
+              {activeJobForDispatch?.status !== 'COMPLETED' && (
+                <Button
+                  type="submit"
+                  isLoading={isSubmitting}
+                  className="bg-primary hover:bg-primary-hover shadow-lg shadow-primary-glow font-bold text-xs"
+                >
+                  {activeJobForDispatch?.status === 'ON_SITE' ? (
+                    <>
+                      <CheckCircle2 className="w-3.5 h-3.5 mr-1.5" />
+                      Save Work Details
+                    </>
+                  ) : activeJobForDispatch?.status === 'EN_ROUTE' ? (
+                    <>
+                      <Truck className="w-3.5 h-3.5 mr-1.5" />
+                      Save Access & Notes
+                    </>
+                  ) : activeJobForDispatch?.status === 'UNSCHEDULED' ? (
+                    <>
+                      <Truck className="w-3.5 h-3.5 mr-1.5" />
+                      Confirm Dispatch
+                    </>
+                  ) : (
+                    <>
+                      <Truck className="w-3.5 h-3.5 mr-1.5" />
+                      Update & Reassign
+                    </>
+                  )}
+                </Button>
+              )}
             </div>
           </div>
         </form>
@@ -2237,6 +2914,395 @@ function ScheduleContent() {
             </Button>
           </div>
         </form>
+      </Modal>
+
+      {/* Modal 5: Technician Profile & Work Order History */}
+      <Modal
+        isOpen={isTechProfileOpen}
+        onClose={() => setIsTechProfileOpen(false)}
+        title={`Technician Profile — ${selectedTechForProfile?.name || 'Field Technician'}`}
+        description="Review assigned workload, historical completed jobs, skills, and cancellation records."
+        maxWidth="2xl"
+        className="max-w-3xl"
+      >
+        <div className="space-y-4">
+          {/* Technician Identity & Contact Card */}
+          <div className="p-4 rounded-2xl bg-surface border border-border flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex items-start gap-3.5">
+              <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-primary to-ai flex items-center justify-center text-white font-bold text-lg shadow-lg shrink-0">
+                {selectedTechForProfile?.name.charAt(0)}
+              </div>
+              <div className="space-y-1">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h3 className="font-bold text-white text-base">{selectedTechForProfile?.name}</h3>
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-primary/20 text-accent border border-primary/30 uppercase">
+                    {selectedTechForProfile?.role?.name || 'Field Technician'}
+                  </span>
+                  {selectedTechForProfile?.experienceLevel === 'MASTER_SPECIALIST' && (
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30">
+                      ⭐ Specialist
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-3 text-xs text-muted flex-wrap">
+                  <span>{selectedTechForProfile?.email}</span>
+                  {selectedTechForProfile?.phone && (
+                    <>
+                      <span>·</span>
+                      <a
+                        href={`tel:${selectedTechForProfile.phone}`}
+                        className="text-primary hover:text-accent font-semibold flex items-center gap-1"
+                      >
+                        <Phone className="w-3 h-3 text-emerald-400" />
+                        {selectedTechForProfile.phone}
+                      </a>
+                    </>
+                  )}
+                </div>
+
+                {/* Skills tags */}
+                {selectedTechForProfile?.skills && selectedTechForProfile.skills.length > 0 && (
+                  <div className="flex items-center gap-1.5 flex-wrap pt-1">
+                    <span className="text-[10px] text-muted font-bold">Skills:</span>
+                    {selectedTechForProfile.skills.map((s) => (
+                      <span
+                        key={s}
+                        className="px-2 py-0.5 rounded text-[10px] font-semibold bg-primary/15 text-accent border border-primary/20"
+                      >
+                        ⚡ {s}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {selectedTechForProfile?.phone && (
+              <a
+                href={`tel:${selectedTechForProfile.phone}`}
+                className="px-3 py-2 rounded-xl bg-surface-elevated border border-border hover:border-primary text-xs font-bold text-white flex items-center gap-2 transition-colors self-start sm:self-auto shrink-0 shadow-sm"
+              >
+                <Phone className="w-3.5 h-3.5 text-emerald-400" />
+                <span>Call Technician</span>
+              </a>
+            )}
+          </div>
+
+          {/* Work Orders Lifetime Stats Row */}
+          {(() => {
+            const completedCount = techProfileJobs.filter((j) => j.status === 'COMPLETED').length;
+            const activeCount = techProfileJobs.filter((j) =>
+              ['DISPATCHED', 'EN_ROUTE', 'ON_SITE', 'SCHEDULED'].includes(j.status)
+            ).length;
+            const cancelledCount = techProfileJobs.filter((j) => j.status === 'CANCELLED').length;
+            const totalCount = techProfileJobs.length;
+
+            return (
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                <div className="p-3 rounded-xl bg-surface border border-border">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] font-bold text-muted uppercase">Completed</span>
+                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+                  </div>
+                  <p className="text-xl font-black text-emerald-400 mt-1">{completedCount}</p>
+                  <p className="text-[10px] text-muted mt-0.5">Finished jobs</p>
+                </div>
+
+                <div className="p-3 rounded-xl bg-surface border border-border">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] font-bold text-muted uppercase">Active & Assigned</span>
+                    <Truck className="w-3.5 h-3.5 text-sky-400" />
+                  </div>
+                  <p className="text-xl font-black text-sky-400 mt-1">{activeCount}</p>
+                  <p className="text-[10px] text-muted mt-0.5">In progress / dispatched</p>
+                </div>
+
+                <div className="p-3 rounded-xl bg-surface border border-border">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] font-bold text-muted uppercase">Cancelled</span>
+                    <AlertTriangle className="w-3.5 h-3.5 text-rose-400" />
+                  </div>
+                  <p className="text-xl font-black text-rose-400 mt-1">{cancelledCount}</p>
+                  <p className="text-[10px] text-muted mt-0.5">Cancelled / aborted</p>
+                </div>
+
+                <div className="p-3 rounded-xl bg-surface border border-border">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] font-bold text-muted uppercase">Total All-Time</span>
+                    <Sparkles className="w-3.5 h-3.5 text-purple-400" />
+                  </div>
+                  <p className="text-xl font-black text-white mt-1">{totalCount}</p>
+                  <p className="text-[10px] text-muted mt-0.5">Total assignments</p>
+                </div>
+              </div>
+            );
+          })()}
+
+          {/* Filter Tabs & Work Orders List */}
+          {(() => {
+            const completedCount = techProfileJobs.filter((j) => j.status === 'COMPLETED').length;
+            const activeCount = techProfileJobs.filter((j) =>
+              ['DISPATCHED', 'EN_ROUTE', 'ON_SITE', 'SCHEDULED'].includes(j.status)
+            ).length;
+            const cancelledCount = techProfileJobs.filter((j) => j.status === 'CANCELLED').length;
+            const totalCount = techProfileJobs.length;
+
+            const filteredJobs = techProfileJobs.filter((j) => {
+              if (techJobsFilterTab === 'ACTIVE') {
+                return ['DISPATCHED', 'EN_ROUTE', 'ON_SITE', 'SCHEDULED'].includes(j.status);
+              }
+              if (techJobsFilterTab === 'COMPLETED') {
+                return j.status === 'COMPLETED';
+              }
+              if (techJobsFilterTab === 'CANCELLED') {
+                return j.status === 'CANCELLED';
+              }
+              return true;
+            });
+
+            return (
+              <div className="space-y-3">
+                {/* Tab Pill Buttons */}
+                <div className="flex items-center gap-1.5 border-b border-border pb-2 overflow-x-auto text-xs">
+                  <button
+                    type="button"
+                    onClick={() => setTechJobsFilterTab('ALL')}
+                    className={`px-3 py-1.5 rounded-lg font-bold transition-colors shrink-0 ${
+                      techJobsFilterTab === 'ALL'
+                        ? 'bg-primary text-white shadow-sm shadow-primary-glow'
+                        : 'text-muted hover:text-white bg-surface'
+                    }`}
+                  >
+                    All Work Orders ({totalCount})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTechJobsFilterTab('ACTIVE')}
+                    className={`px-3 py-1.5 rounded-lg font-bold transition-colors shrink-0 flex items-center gap-1.5 ${
+                      techJobsFilterTab === 'ACTIVE'
+                        ? 'bg-sky-500/20 text-sky-300 border border-sky-500/30'
+                        : 'text-muted hover:text-white bg-surface'
+                    }`}
+                  >
+                    <span className="w-1.5 h-1.5 rounded-full bg-sky-400" />
+                    Active & Assigned ({activeCount})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTechJobsFilterTab('COMPLETED')}
+                    className={`px-3 py-1.5 rounded-lg font-bold transition-colors shrink-0 flex items-center gap-1.5 ${
+                      techJobsFilterTab === 'COMPLETED'
+                        ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
+                        : 'text-muted hover:text-white bg-surface'
+                    }`}
+                  >
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                    Completed ({completedCount})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTechJobsFilterTab('CANCELLED')}
+                    className={`px-3 py-1.5 rounded-lg font-bold transition-colors shrink-0 flex items-center gap-1.5 ${
+                      techJobsFilterTab === 'CANCELLED'
+                        ? 'bg-rose-500/20 text-rose-300 border border-rose-500/30'
+                        : 'text-muted hover:text-white bg-surface'
+                    }`}
+                  >
+                    <span className="w-1.5 h-1.5 rounded-full bg-rose-400" />
+                    Cancelled ({cancelledCount})
+                  </button>
+                </div>
+
+                {/* Job Cards List */}
+                {isLoadingTechProfile ? (
+                  <div className="p-8 text-center text-xs text-muted">
+                    <Loader2 className="w-5 h-5 animate-spin mx-auto mb-2 text-primary" />
+                    Loading work orders for {selectedTechForProfile?.name}...
+                  </div>
+                ) : filteredJobs.length === 0 ? (
+                  <div className="p-8 text-center text-xs text-muted rounded-xl bg-surface border border-border">
+                    <p className="font-semibold text-white">No work orders in this category</p>
+                    <p className="mt-1">
+                      {techJobsFilterTab === 'ACTIVE'
+                        ? 'This technician currently has no active or dispatched work orders.'
+                        : techJobsFilterTab === 'COMPLETED'
+                        ? 'No completed work orders recorded yet for this technician.'
+                        : techJobsFilterTab === 'CANCELLED'
+                        ? 'Great news! No work orders have been cancelled for this technician.'
+                        : 'No work orders found for this technician.'}
+                    </p>
+                  </div>
+                ) : (
+                  <div className="space-y-2.5 max-h-[380px] overflow-y-auto pr-1">
+                    {filteredJobs.map((job) => (
+                      <div
+                        key={job.id}
+                        className="p-3.5 rounded-xl bg-surface border border-border hover:border-border/80 transition-all space-y-2 text-xs"
+                      >
+                        {/* Header: Job Number + Status + Priority + Date */}
+                        <div className="flex items-center justify-between gap-2 flex-wrap">
+                          <div className="flex items-center gap-2">
+                            <span className="font-mono font-bold text-accent bg-accent/10 px-2 py-0.5 rounded border border-accent/20">
+                              {job.jobNumber || 'JOB'}
+                            </span>
+                            {getStatusBadge(job.status)}
+                            {getPriorityBadge(job.priority)}
+                          </div>
+                          <span className="text-[11px] text-muted flex items-center gap-1">
+                            <CalendarDays className="w-3 h-3 text-muted" />
+                            {job.scheduledDate
+                              ? new Date(job.scheduledDate).toLocaleDateString('en-US', {
+                                  month: 'short',
+                                  day: 'numeric',
+                                  year: 'numeric',
+                                })
+                              : job.createdAt
+                              ? new Date(job.createdAt).toLocaleDateString('en-US', {
+                                  month: 'short',
+                                  day: 'numeric',
+                                  year: 'numeric',
+                                })
+                              : 'No Date'}
+                          </span>
+                        </div>
+
+                        {/* Issue & Symptoms */}
+                        <div>
+                          <p className="font-bold text-white text-sm">
+                            {job.reportedIssue || job.title || 'Service Request'}
+                          </p>
+                        </div>
+
+                        {/* Customer & Location Details */}
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-slate-300 pt-1 border-t border-border/50 text-[11px]">
+                          <div>
+                            <span className="text-muted block text-[10px]">Customer:</span>
+                            <span className="font-semibold text-white">
+                              {job.customer?.companyName || job.customer?.name || 'Customer'}
+                            </span>
+                            {job.customer?.phone && (
+                              <span className="text-muted block">{job.customer.phone}</span>
+                            )}
+                          </div>
+                          <div>
+                            <span className="text-muted block text-[10px]">Service Address:</span>
+                            <span className="flex items-center gap-1 text-slate-300">
+                              <MapPin className="w-3 h-3 text-primary shrink-0" />
+                              <span className="truncate">
+                                {job.serviceAddress || job.customer?.address || 'On File'}
+                              </span>
+                            </span>
+                          </div>
+                        </div>
+
+                        {/* Equipment Tag if available */}
+                        {job.equipment && (
+                          <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-sky-500/10 border border-sky-500/20 text-sky-300 text-[11px]">
+                            <Wrench className="w-3 h-3 text-sky-400 shrink-0" />
+                            <span>
+                              Unit: <strong>{job.equipment.name}</strong> ({job.equipment.brand})
+                            </span>
+                          </div>
+                        )}
+
+                        {/* Notes if available */}
+                        {job.notes && (
+                          <div className="p-2 rounded-lg bg-surface-elevated text-[11px] text-slate-300">
+                            <span className="text-muted font-bold block text-[10px] mb-0.5">Notes:</span>
+                            <p className="line-clamp-2">{job.notes}</p>
+                          </div>
+                        )}
+
+                        {/* Card Actions Footer */}
+                        <div className="flex items-center justify-between pt-2 border-t border-border/50 gap-2 flex-wrap">
+                          <div className="flex items-center gap-2 text-[11px] text-muted">
+                            {job.status === 'COMPLETED' ? (
+                              <span className="text-emerald-400 font-medium flex items-center gap-1">
+                                <CheckCircle2 className="w-3 h-3" />
+                                Resolved & Archived
+                              </span>
+                            ) : job.status === 'CANCELLED' ? (
+                              <span className="text-rose-400 font-medium flex items-center gap-1">
+                                <AlertTriangle className="w-3 h-3" />
+                                Cancelled
+                              </span>
+                            ) : (
+                              <>
+                                <Clock className="w-3 h-3 text-muted" />
+                                <span>
+                                  {job.scheduledStart && job.scheduledEnd
+                                    ? `${new Date(job.scheduledStart).toLocaleTimeString([], {
+                                        hour: '2-digit',
+                                        minute: '2-digit',
+                                      })} - ${new Date(job.scheduledEnd).toLocaleTimeString([], {
+                                        hour: '2-digit',
+                                        minute: '2-digit',
+                                      })}`
+                                    : 'Window on file'}
+                                </span>
+                              </>
+                            )}
+                          </div>
+
+                          <div className="flex items-center gap-2 ml-auto">
+                            {job.status !== 'COMPLETED' && job.status !== 'CANCELLED' && (
+                              <Link
+                                href={`/track/${job.id}`}
+                                target="_blank"
+                                className="px-2.5 py-1 rounded-lg bg-surface-elevated hover:bg-surface text-slate-300 hover:text-white border border-border text-[11px] font-semibold flex items-center gap-1 transition-colors"
+                              >
+                                <ExternalLink className="w-3 h-3" />
+                                Track
+                              </Link>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setIsTechProfileOpen(false);
+                                openDispatchDialog(job);
+                              }}
+                              className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors ${
+                                job.status === 'COMPLETED' || job.status === 'CANCELLED'
+                                  ? 'bg-surface-elevated hover:bg-surface text-slate-300 hover:text-white border border-border'
+                                  : job.status === 'ON_SITE'
+                                  ? 'bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/30'
+                                  : job.status === 'EN_ROUTE'
+                                  ? 'bg-sky-500/20 hover:bg-sky-500/30 text-sky-300 border border-sky-500/30'
+                                  : 'bg-primary/20 hover:bg-primary/30 text-accent border border-primary/30'
+                              }`}
+                            >
+                              {job.status === 'COMPLETED'
+                                ? 'View Details'
+                                : job.status === 'CANCELLED'
+                                ? 'View Details'
+                                : job.status === 'ON_SITE'
+                                ? 'Manage Active Job'
+                                : job.status === 'EN_ROUTE'
+                                ? 'Manage In-Transit'
+                                : 'Edit / Reschedule'}
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          })()}
+
+          {/* Modal Footer */}
+          <div className="flex items-center justify-end pt-3 border-t border-border">
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => setIsTechProfileOpen(false)}
+            >
+              Close
+            </Button>
+          </div>
+        </div>
       </Modal>
     </div>
   );

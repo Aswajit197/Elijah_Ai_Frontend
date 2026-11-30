@@ -79,12 +79,12 @@ const BACKEND_AI_TEAM: AIEmployee[] = [
     id: 'receptionist',
     roleKey: 'receptionist',
     name: 'Elijah Receptionist',
-    description: 'Answers calls & texts, books service, handles emergencies (voice-service · Port 4002)',
+    description: 'Answers calls & customer texts 24/7, books service appointments, handles emergencies',
     autonomy: 'Autonomous',
     actionsThisWeek: 49,
     successRatePct: 100,
     lastAction: 'Booked appointment · In-network address confirmed',
-    backendService: 'voice-service (Port 4002) + Retell VoIP',
+    backendService: '24/7 Phone & SMS Receptionist',
     primaryPrompt:
       'Greet caller professionally, determine trade & urgency, check real technician availability, disambiguate customer addresses via PostgreSQL, verify service area ZIP, and book official appointment.',
     allowedActions: [
@@ -103,12 +103,12 @@ const BACKEND_AI_TEAM: AIEmployee[] = [
     id: 'dispatcher',
     roleKey: 'dispatcher',
     name: 'Elijah Dispatcher',
-    description: 'Recommends technicians and pages on-call (core backend · Port 5000)',
+    description: 'Matches certified technicians, balances workloads, and manages direct dispatch',
     autonomy: 'Autonomous',
     actionsThisWeek: 14,
     successRatePct: 100,
     lastAction: 'Scored top technician match (98% match)',
-    backendService: 'core-service (Port 5000 · dispatchPolicy)',
+    backendService: 'Smart Dispatch & Route Allocation',
     primaryPrompt:
       'Match trade licensing (CR-39 / CR-11), calculate on-call rankings and daily workload, score candidate technicians, and cascade emergency alerts if unaccepted within timeout window.',
     allowedActions: [
@@ -127,12 +127,12 @@ const BACKEND_AI_TEAM: AIEmployee[] = [
     id: 'sales-rep',
     roleKey: 'sales-rep',
     name: 'Elijah Sales Rep',
-    description: 'Follows up on leads, proposals, and overdue invoices (core backend · /recipes)',
+    description: 'Follows up on customer leads, proposals, and overdue invoices',
     autonomy: 'Autonomous',
     actionsThisWeek: 18,
     successRatePct: 100,
     lastAction: 'Sent Day 2 proposal review link via SMS',
-    backendService: 'core-service (/api/v1/follow-up-settings)',
+    backendService: 'Automated Lead & Follow-Up Recipes',
     primaryPrompt:
       'Send immediate missed-call text-back within 45 seconds. Follow up on unsigned estimates at 4 days and 7 days. Send polite payment reminders on past-due invoices with 1-click checkout links.',
     allowedActions: [
@@ -150,12 +150,12 @@ const BACKEND_AI_TEAM: AIEmployee[] = [
     id: 'tech-assistant',
     roleKey: 'tech-assistant',
     name: 'Elijah Technician Assistant',
-    description: 'Automated mid-job check-in calls and job briefs (voice-service · /technician-check-in-calls)',
+    description: 'Automated mid-job check-in calls and job briefs for on-site technicians',
     autonomy: 'Autonomous',
     actionsThisWeek: 12,
     successRatePct: 100,
     lastAction: 'Completed check-in call: 75% progress reported',
-    backendService: 'voice-service + core-service (/api/v1/technician-check-ins)',
+    backendService: 'Technician Field Check-Ins',
     primaryPrompt:
       'Autonomously call technicians on-site 60 minutes into active jobs. Ask for completion % and any unexpected roadblocks or part requirements. Record structured report for dispatchers.',
     allowedActions: [
@@ -173,12 +173,12 @@ const BACKEND_AI_TEAM: AIEmployee[] = [
     id: 'billing-ar',
     roleKey: 'billing-ar',
     name: 'Elijah Billing & AR',
-    description: 'Generates invoices, collects payments, monitors aging balances (core backend · /invoices)',
+    description: 'Generates invoices, collects payments, and monitors aging balances',
     autonomy: 'Autonomous',
     actionsThisWeek: 26,
     successRatePct: 100,
     lastAction: 'Recorded payment · $89 Comfort Club invoice',
-    backendService: 'core-service (/api/v1/invoices & payments)',
+    backendService: 'Digital Invoicing & Payments',
     primaryPrompt:
       'Compile invoices upon job completion. Deliver 1-click digital checkout links to customer via SMS and email. Enforce $5,000 invoice threshold requiring owner authorization.',
     allowedActions: [
@@ -196,12 +196,12 @@ const BACKEND_AI_TEAM: AIEmployee[] = [
     id: 'supervisor',
     roleKey: 'supervisor',
     name: 'Elijah Supervisor & Safety Sentinel',
-    description: 'Watches all autonomous actions and enforces safety guardrails (ai-service · pgvector)',
+    description: 'Monitors all customer interactions and enforces life-safety guardrails',
     autonomy: 'Autonomous',
     actionsThisWeek: 57,
     successRatePct: 100,
     lastAction: 'Enforced emergency rule: CO gas alarm protocol',
-    backendService: 'ai-service (Port 4003) + core-service (/policy/check)',
+    backendService: 'Safety Guardrails & Compliance',
     primaryPrompt:
       'Sentinel monitoring all customer interactions. Trigger instant safety protocol on carbon monoxide, gas odor, or electrical sparking panels. Halt marketing actions on customer complaints.',
     allowedActions: [
@@ -656,7 +656,7 @@ export default function AITeamPage() {
               <span>Your Autonomous AI Team</span>
             </h1>
             <Badge variant="outline" className="border-blue-500/30 text-blue-400 bg-blue-500/10 text-xs">
-              6 Real Production Personas
+              6 Autonomous Roles
             </Badge>
           </div>
           <p className="text-xs text-muted mt-1">
@@ -709,13 +709,13 @@ export default function AITeamPage() {
           </div>
           <div>
             <div className="flex items-center gap-2">
-              <span className="text-sm font-bold text-white">AI Engine Status: Operational</span>
+              <span className="text-sm font-bold text-white">System Status: Operational</span>
               <span className="text-[10px] px-2 py-0.2 rounded-full bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 font-semibold">
-                ALL 6 ACTORS SYNCED
+                ALL 6 WORKFLOWS ACTIVE
               </span>
             </div>
             <p className="text-xs text-muted mt-0.5">
-              Shared PostgreSQL state machine on Port 5000 · Retell VoIP telephony on Port 4002 · pgvector RAG on Port 4003.
+              Full-stack operations: 24/7 phone intake, skill-based dispatching, field check-ins, and automated customer follow-ups.
             </p>
           </div>
         </div>
@@ -824,24 +824,30 @@ export default function AITeamPage() {
                     </span>
                   </div>
 
-                  {/* Key Action Details */}
+                  {/* Operational Role Focus */}
                   <div className="p-3 rounded-xl bg-surface-elevated/60 border border-border/60 text-xs space-y-1">
-                    <div className="text-[11px] text-slate-400">
-                      <strong className="text-white font-mono">{employee.actionsThisWeek}</strong> actions this week ·{' '}
-                      <span className="text-emerald-400 font-semibold">{employee.successRatePct}% success</span>
+                    <div className="text-[11px] font-semibold text-slate-200">
+                      {employee.roleKey === 'receptionist' && '24/7 Phone & SMS Intake · Instant Booking'}
+                      {employee.roleKey === 'dispatcher' && 'Skill-Based Tech Matching · Direct Dispatch'}
+                      {employee.roleKey === 'sales-rep' && 'Missed-Call Text-Back · Review & Lead Recipes'}
+                      {employee.roleKey === 'tech-assistant' && 'Autonomous Mid-Job Check-Ins (60m into job)'}
+                      {employee.roleKey === 'billing-ar' && 'Instant Digital Invoicing · Stripe Pay Links'}
+                      {employee.roleKey === 'supervisor' && 'Emergency Guardrails · Gas & Fire Evacuations'}
                     </div>
-                    {employee.lastAction && (
-                      <div className="text-[11px] text-slate-300 truncate">
-                        <span className="text-slate-500">Last:</span> {employee.lastAction}
-                      </div>
-                    )}
+                    <div className="text-[11px] text-slate-400 flex items-center justify-between">
+                      <span>Status:</span>
+                      <span className="text-emerald-400 font-semibold flex items-center gap-1">
+                        <CheckCircle2 className="w-3 h-3" />
+                        Active & Enforcing Rules
+                      </span>
+                    </div>
                   </div>
                 </div>
 
                 {/* Card Footer */}
                 <div className="pt-2 border-t border-border/50 flex items-center justify-between text-[11px]">
-                  <span className="text-slate-500 font-mono text-[10px] truncate max-w-[170px]">
-                    {employee.backendService.split(' ')[0]}
+                  <span className="text-slate-400 text-[11px] font-medium truncate max-w-[200px]">
+                    {employee.backendService}
                   </span>
                   <span className="text-primary font-medium flex items-center gap-1 group-hover:translate-x-0.5 transition-transform">
                     Configure <ChevronRight className="w-3 h-3" />
@@ -1349,9 +1355,12 @@ export default function AITeamPage() {
                 </div>
               </div>
 
-              <div className="text-right font-mono text-[11px]">
-                <div className="text-white font-bold">{selectedEmployee.actionsThisWeek} actions</div>
-                <div className="text-emerald-400 font-semibold">{selectedEmployee.successRatePct}% success</div>
+              <div className="text-right text-[11px]">
+                <div className="text-emerald-400 font-bold flex items-center gap-1 justify-end">
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  Operational
+                </div>
+                <div className="text-slate-400">Active Production Role</div>
               </div>
             </div>
 
@@ -1363,7 +1372,7 @@ export default function AITeamPage() {
                 </label>
                 {selectedEmployee.roleKey === 'dispatcher' && (
                   <span className="text-[10px] text-accent font-mono">
-                    Synced with core-service `dispatchPolicy`
+                    Synced with Company Dispatch Policy
                   </span>
                 )}
               </div>
@@ -1425,7 +1434,7 @@ export default function AITeamPage() {
                   </p>
 
                   <div className="flex items-center justify-between text-[11px] text-slate-400 pt-1">
-                    <span>Target: Retell AI telephony engine (Port 4002)</span>
+                    <span>Connected to: 24/7 Voice Phone Receptionist</span>
                     <button
                       type="button"
                       onClick={() => {
@@ -1923,7 +1932,7 @@ export default function AITeamPage() {
               <div className="space-y-1">
                 <span className="font-bold text-white block">Immediate Live Telephony Impact</span>
                 <p className="text-[11px] opacity-90 leading-relaxed">
-                  These instructions will be deployed live to Retell AI on Port 4002. Incoming calls connecting to your phone number will immediately use this prompt and opening line.
+                  These instructions will be deployed live to your 24/7 phone receptionist. Incoming calls connecting to your phone number will immediately use this prompt and opening line.
                 </p>
               </div>
             </div>

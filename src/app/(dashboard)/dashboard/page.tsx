@@ -487,16 +487,18 @@ export default function DashboardPage() {
                   const assignedJobs = jobs.filter((j) => j.technician?.id === tech.id && j.status !== 'COMPLETED');
                   const isTech = tech.role?.slug === 'technician';
                   return (
-                    <div
+                    <Link
                       key={tech.id}
-                      className="p-2.5 rounded-xl bg-surface-elevated/40 border border-border/60 flex items-center justify-between text-xs"
+                      href={isTech ? `/schedule` : `/settings`}
+                      className="p-2.5 rounded-xl bg-surface-elevated/40 border border-border/60 hover:border-primary/50 flex items-center justify-between text-xs transition-colors group cursor-pointer"
+                      title={isTech ? `View ${tech.name} on Schedule Board` : `View ${tech.name} in Settings`}
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
-                        <div className="w-7 h-7 rounded-lg bg-primary/20 text-primary font-bold flex items-center justify-center shrink-0 text-xs">
+                        <div className="w-7 h-7 rounded-lg bg-primary/20 text-primary font-bold flex items-center justify-center shrink-0 text-xs group-hover:scale-105 transition-transform">
                           {tech.name?.charAt(0) || 'T'}
                         </div>
                         <div className="min-w-0">
-                          <p className="font-semibold text-slate-100 truncate">{tech.name}</p>
+                          <p className="font-semibold text-slate-100 group-hover:text-primary transition-colors truncate">{tech.name}</p>
                           <p className="text-[10px] text-muted">{tech.role?.name || 'Staff'}</p>
                         </div>
                       </div>
@@ -514,7 +516,7 @@ export default function DashboardPage() {
                           <span className="text-[10px] text-subtle">Office</span>
                         )}
                       </div>
-                    </div>
+                    </Link>
                   );
                 })
               )}
