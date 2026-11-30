@@ -43,6 +43,9 @@ interface Technician {
   email: string;
   phone?: string;
   role: { name: string; slug: string };
+  skills?: string[];
+  certifications?: string[];
+  experienceLevel?: string;
 }
 
 interface CustomerOption {
@@ -76,6 +79,9 @@ interface Job {
   reportedIssue?: string;
   notes?: string;
   totalAmount?: number;
+  requiredSkills?: string[];
+  applianceType?: string;
+  complexity?: string;
   customer?: {
     id: string;
     name: string;
@@ -910,9 +916,36 @@ function ScheduleContent() {
                           <span className="w-2 h-2 rounded-full bg-sky-400 animate-pulse" title="Active on job" />
                         )}
                       </div>
-                      <span className="text-[10px] font-mono text-ai uppercase font-semibold">
-                        {tech.role?.name || 'Technician'}
-                      </span>
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="text-[10px] font-mono text-ai uppercase font-semibold">
+                          {tech.role?.name || 'Technician'}
+                        </span>
+                        {tech.experienceLevel === 'MASTER_SPECIALIST' && (
+                          <span className="text-[9px] font-bold px-1.5 py-0.2 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30">
+                            ⭐ Specialist
+                          </span>
+                        )}
+                      </div>
+
+                      {/* Technician Dynamic Skills */}
+                      {tech.skills && tech.skills.length > 0 && (
+                        <div className="flex flex-wrap items-center gap-1 mt-1 max-w-[200px]">
+                          {tech.skills.slice(0, 2).map((s) => (
+                            <span
+                              key={s}
+                              className="text-[9px] font-semibold px-1.5 py-0.2 rounded bg-primary/15 text-accent border border-primary/20 truncate max-w-[110px]"
+                              title={s}
+                            >
+                              ⚡ {s}
+                            </span>
+                          ))}
+                          {tech.skills.length > 2 && (
+                            <span className="text-[8px] text-muted font-bold">
+                              +{tech.skills.length - 2}
+                            </span>
+                          )}
+                        </div>
+                      )}
                     </div>
                   </div>
 
@@ -1431,11 +1464,26 @@ function ScheduleContent() {
                   className="w-full px-3.5 py-2.5 bg-surface-elevated border border-border rounded-xl text-xs text-white focus:outline-none focus:border-primary"
                 >
                   <option value="">-- Unassigned (Triage Queue) --</option>
-                  {technicians.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.name} ({t.role?.name})
-                    </option>
-                  ))}
+                  <optgroup label="⚡ Certified Field Technicians (Recommended)">
+                    {technicians
+                      .filter((t) => t.role?.slug === 'technician' || t.role?.name?.toLowerCase().includes('tech'))
+                      .map((t) => (
+                        <option key={t.id} value={t.id}>
+                          ⚡ {t.name} (Field Tech{t.skills && t.skills.length > 0 ? ` · ${t.skills.slice(0, 2).join(', ')}` : ''})
+                        </option>
+                      ))}
+                  </optgroup>
+                  {technicians.some((t) => t.role?.slug !== 'technician' && !t.role?.name?.toLowerCase().includes('tech')) && (
+                    <optgroup label="👤 Office & Management (Backup Only)">
+                      {technicians
+                        .filter((t) => t.role?.slug !== 'technician' && !t.role?.name?.toLowerCase().includes('tech'))
+                        .map((t) => (
+                          <option key={t.id} value={t.id}>
+                            👤 {t.name} ({t.role?.name || 'Office'})
+                          </option>
+                        ))}
+                    </optgroup>
+                  )}
                 </select>
               </div>
 
@@ -1627,24 +1675,39 @@ function ScheduleContent() {
           {isLoadingRecommendation ? (
             <div className="p-3 rounded-xl bg-surface border border-border text-xs text-muted flex items-center gap-2">
               <Loader2 className="w-3.5 h-3.5 animate-spin text-primary" />
-              <span>Elijah Dispatcher calculating optimal technician match...</span>
+              <span>Elijah Dispatcher calculating optimal technician match based on skills & availability...</span>
             </div>
           ) : aiRecommendation ? (
-            <div className="p-3.5 rounded-xl bg-gradient-to-r from-primary/20 via-blue-500/10 to-transparent border border-primary/40 flex items-center justify-between gap-3 shadow-sm">
-              <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-lg bg-primary/25 border border-primary/40 flex items-center justify-center text-primary shrink-0">
+            <div className="p-3.5 rounded-xl bg-gradient-to-r from-primary/20 via-blue-500/10 to-transparent border border-primary/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-sm">
+              <div className="flex items-start gap-2.5">
+                <div className="w-8 h-8 rounded-lg bg-primary/25 border border-primary/40 flex items-center justify-center text-primary shrink-0 mt-0.5">
                   <Sparkles className="w-4 h-4 fill-primary" />
                 </div>
-                <div>
-                  <div className="flex items-center gap-2">
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2 flex-wrap">
                     <span className="text-xs font-bold text-white">Elijah AI Match: {aiRecommendation.technician?.name}</span>
-                    <span className="text-[10px] px-1.5 py-0.2 rounded bg-emerald-500/20 text-emerald-300 font-semibold border border-emerald-500/30">
-                      Top Match
+                    <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 font-bold border border-emerald-500/30">
+                      {aiRecommendation.matchScore ? `${aiRecommendation.matchScore}% Match` : 'Top Match'}
                     </span>
+                    {aiRecommendation.isSpecialist && (
+                      <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 font-bold border border-amber-500/30">
+                        ⭐ Specialist
+                      </span>
+                    )}
                   </div>
-                  <p className="text-[11px] text-slate-300 mt-0.5">
+                  <p className="text-[11px] text-slate-300">
                     {aiRecommendation.why} · {aiRecommendation.distanceMiles} mi away · {aiRecommendation.jobsThatDay} job(s) today
                   </p>
+                  {aiRecommendation.matchedSkills && aiRecommendation.matchedSkills.length > 0 && (
+                    <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
+                      <span className="text-[10px] text-muted font-bold">Skills Matched:</span>
+                      {aiRecommendation.matchedSkills.map((s: string) => (
+                        <span key={s} className="px-1.5 py-0.2 rounded text-[10px] font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/25">
+                          ✓ {s}
+                        </span>
+                      ))}
+                    </div>
+                  )}
                 </div>
               </div>
               <button
@@ -1654,7 +1717,7 @@ function ScheduleContent() {
                     setAssignedTechId(aiRecommendation.technician.id);
                   }
                 }}
-                className="px-3 py-1.5 rounded-lg bg-primary hover:bg-primary-hover text-white text-xs font-bold shadow-md transition-all shrink-0 flex items-center gap-1"
+                className="px-3 py-1.5 rounded-lg bg-primary hover:bg-primary-hover text-white text-xs font-bold shadow-md transition-all shrink-0 flex items-center gap-1 self-start sm:self-auto"
               >
                 <CheckCircle2 className="w-3.5 h-3.5" />
                 Apply Match
@@ -1679,41 +1742,64 @@ function ScheduleContent() {
               className="w-full px-3.5 py-2.5 bg-surface border border-border rounded-xl text-xs text-white focus:outline-none focus:border-primary"
             >
               <option value="">-- Choose Field Technician --</option>
-              {sortedTechnicians.map((t) => {
-                const isCertifiedTech =
-                  t.role?.slug === 'technician' || t.role?.name?.toLowerCase().includes('tech');
-                return (
-                  <option key={t.id} value={t.id}>
-                    {isCertifiedTech ? '⚡ ' : '👤 '}
-                    {t.name} ({t.role?.name || 'Technician'})
-                  </option>
-                );
-              })}
+              <optgroup label="⚡ Certified Field Technicians (Recommended)">
+                {sortedTechnicians
+                  .filter((t) => t.role?.slug === 'technician' || t.role?.name?.toLowerCase().includes('tech'))
+                  .map((t) => (
+                    <option key={t.id} value={t.id}>
+                      ⚡ {t.name} (Field Technician{t.skills && t.skills.length > 0 ? ` · ${t.skills.slice(0, 2).join(', ')}` : ''})
+                    </option>
+                  ))}
+              </optgroup>
+              {sortedTechnicians.some((t) => t.role?.slug !== 'technician' && !t.role?.name?.toLowerCase().includes('tech')) && (
+                <optgroup label="👤 Office & Management (Backup Only)">
+                  {sortedTechnicians
+                    .filter((t) => t.role?.slug !== 'technician' && !t.role?.name?.toLowerCase().includes('tech'))
+                    .map((t) => (
+                      <option key={t.id} value={t.id}>
+                        👤 {t.name} ({t.role?.name || 'Office'})
+                      </option>
+                    ))}
+                </optgroup>
+              )}
             </select>
 
             {selectedTechObj && (
-              <div className="mt-2 flex items-center justify-between p-2.5 rounded-xl bg-surface border border-border text-xs">
-                <div className="flex items-center gap-2.5">
-                  <div className="w-7 h-7 rounded-lg bg-primary/20 border border-primary/40 flex items-center justify-center font-bold text-accent text-xs">
-                    {selectedTechObj.name.charAt(0)}
+              <div className="mt-2 p-2.5 rounded-xl bg-surface border border-border text-xs space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-7 h-7 rounded-lg bg-primary/20 border border-primary/40 flex items-center justify-center font-bold text-accent text-xs">
+                      {selectedTechObj.name.charAt(0)}
+                    </div>
+                    <div>
+                      <p className="font-semibold text-white">{selectedTechObj.name}</p>
+                      <p className="text-[11px] text-muted">
+                        {selectedTechObj.email}{' '}
+                        {selectedTechObj.phone ? `· ${selectedTechObj.phone}` : ''}
+                      </p>
+                    </div>
                   </div>
-                  <div>
-                    <p className="font-semibold text-white">{selectedTechObj.name}</p>
-                    <p className="text-[11px] text-muted">
-                      {selectedTechObj.email}{' '}
-                      {selectedTechObj.phone ? `· ${selectedTechObj.phone}` : ''}
-                    </p>
-                  </div>
+                  <span
+                    className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full border ${
+                      selectedTechObj.role?.slug === 'technician'
+                        ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20'
+                        : 'bg-surface-elevated text-muted border-border'
+                    }`}
+                  >
+                    {selectedTechObj.role?.name || 'Staff'}
+                  </span>
                 </div>
-                <span
-                  className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full border ${
-                    selectedTechObj.role?.slug === 'technician'
-                      ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/30'
-                      : 'bg-slate-700/50 text-slate-300 border-border'
-                  }`}
-                >
-                  {selectedTechObj.role?.name}
-                </span>
+
+                {selectedTechObj.skills && selectedTechObj.skills.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1 pt-1 border-t border-border/40">
+                    <span className="text-[10px] text-muted font-bold mr-1">Skills:</span>
+                    {selectedTechObj.skills.map((s) => (
+                      <span key={s} className="px-1.5 py-0.2 rounded text-[10px] font-semibold bg-primary/15 text-accent border border-primary/20">
+                        ⚡ {s}
+                      </span>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
           </div>

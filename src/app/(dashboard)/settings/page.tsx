@@ -46,6 +46,9 @@ interface TeamMember {
   isActive: boolean;
   isInviteAccepted?: boolean;
   createdAt: string;
+  skills?: string[];
+  certifications?: string[];
+  experienceLevel?: string;
   role: {
     id: string;
     name: string;
@@ -69,11 +72,46 @@ interface CreatedStaffInvite {
   inviteExpiresAt: string;
 }
 
+const PRESET_SKILLS = [
+  'Heat Pumps',
+  'Ductless Mini-Splits',
+  'Gas Furnaces',
+  'AC Repair & Diagnostics',
+  'Electrical Panels',
+  'Tankless Water Heaters',
+  'Commercial RTU',
+  'Boilers',
+  'Refrigeration',
+  'Smart Thermostats',
+  'Capacitors & Motors',
+  'Ductwork & Airflow',
+];
+
+const PRESET_CERTIFICATIONS = [
+  'EPA 608 Universal',
+  'NATE Certified',
+  'Master Electrician',
+  'Journeyman Plumber',
+  'Mitsubishi Diamond Certified',
+  'Carrier Factory Authorized',
+  'OSHA 30 Safety',
+];
+
 export default function SettingsPage() {
   const { user } = useAuth();
   const [team, setTeam] = useState<TeamMember[]>([]);
   const [roles, setRoles] = useState<PlatformRole[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+
+  // Dynamic Technician Skills & Mastery Modal State
+  const [isSkillsModalOpen, setIsSkillsModalOpen] = useState(false);
+  const [activeMemberForSkills, setActiveMemberForSkills] = useState<TeamMember | null>(null);
+  const [memberSkills, setMemberSkills] = useState<string[]>([]);
+  const [memberCerts, setMemberCerts] = useState<string[]>([]);
+  const [memberExpLevel, setMemberExpLevel] = useState<string>('JOURNEYMAN');
+  const [customSkillInput, setCustomSkillInput] = useState('');
+  const [customCertInput, setCustomCertInput] = useState('');
+  const [isSavingSkills, setIsSavingSkills] = useState(false);
 
   // Invite Staff Modal State
   const [isInviteModalOpen, setIsInviteModalOpen] = useState(false);
@@ -215,6 +253,83 @@ export default function SettingsPage() {
       setFormError(err.message || 'Failed to invite team member');
     } finally {
       setIsSubmitting(false);
+    }
+  };
+
+  const openSkillsModal = (member: TeamMember) => {
+    setActiveMemberForSkills(member);
+    setMemberSkills(member.skills || []);
+    setMemberCerts(member.certifications || []);
+    setMemberExpLevel(member.experienceLevel || 'JOURNEYMAN');
+    setCustomSkillInput('');
+    setCustomCertInput('');
+    setIsSkillsModalOpen(true);
+  };
+
+  const handleToggleSkill = (skill: string) => {
+    setMemberSkills((prev) =>
+      prev.includes(skill) ? prev.filter((s) => s !== skill) : [...prev, skill]
+    );
+  };
+
+  const handleAddCustomSkill = () => {
+    const trimmed = customSkillInput.trim();
+    if (!trimmed) return;
+    if (!memberSkills.some((s) => s.toLowerCase() === trimmed.toLowerCase())) {
+      setMemberSkills((prev) => [...prev, trimmed]);
+    }
+    setCustomSkillInput('');
+  };
+
+  const handleToggleCert = (cert: string) => {
+    setMemberCerts((prev) =>
+      prev.includes(cert) ? prev.filter((c) => c !== cert) : [...prev, cert]
+    );
+  };
+
+  const handleAddCustomCert = () => {
+    const trimmed = customCertInput.trim();
+    if (!trimmed) return;
+    if (!memberCerts.some((c) => c.toLowerCase() === trimmed.toLowerCase())) {
+      setMemberCerts((prev) => [...prev, trimmed]);
+    }
+    setCustomCertInput('');
+  };
+
+  const handleSaveSkills = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeMemberForSkills) return;
+    setIsSavingSkills(true);
+    try {
+      await apiRequest(`/users/${activeMemberForSkills.id}/skills`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          skills: memberSkills,
+          certifications: memberCerts,
+          experienceLevel: memberExpLevel,
+        }),
+      });
+
+      // Update local state
+      setTeam((prev) =>
+        prev.map((m) =>
+          m.id === activeMemberForSkills.id
+            ? {
+                ...m,
+                skills: memberSkills,
+                certifications: memberCerts,
+                experienceLevel: memberExpLevel,
+              }
+            : m
+        )
+      );
+
+      setIsSkillsModalOpen(false);
+      setActiveMemberForSkills(null);
+    } catch (err: any) {
+      alert(`Failed to save skills: ${err.message}`);
+    } finally {
+      setIsSavingSkills(false);
     }
   };
 
@@ -1033,12 +1148,58 @@ export default function SettingsPage() {
                       <Badge variant={getRoleBadgeVariant(member.role.slug)}>
                         {member.role.name}
                       </Badge>
+                      {member.experienceLevel === 'MASTER_SPECIALIST' && (
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30">
+                          ⭐ Master Specialist
+                        </span>
+                      )}
+                      {member.experienceLevel === 'JOURNEYMAN' && (
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-sky-500/10 text-sky-300 border border-sky-500/20">
+                          Journeyman
+                        </span>
+                      )}
+                      {member.experienceLevel === 'APPRENTICE' && (
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-slate-500/15 text-slate-300 border border-slate-500/20">
+                          Apprentice
+                        </span>
+                      )}
                     </div>
                     <span className="text-xs font-mono text-slate-400 block">{member.email}</span>
+
+                    {/* Dynamic Skills & Certifications Badges */}
+                    {((member.skills && member.skills.length > 0) || (member.certifications && member.certifications.length > 0)) && (
+                      <div className="flex flex-wrap items-center gap-1.5 pt-1.5">
+                        {member.skills?.map((skill) => (
+                          <span
+                            key={skill}
+                            className="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-primary/15 text-accent border border-primary/25"
+                          >
+                            ⚡ {skill}
+                          </span>
+                        ))}
+                        {member.certifications?.map((cert) => (
+                          <span
+                            key={cert}
+                            className="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-emerald-500/10 text-emerald-300 border border-emerald-500/20"
+                          >
+                            🛡️ {cert}
+                          </span>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 </div>
 
-                <div className="flex items-center gap-4 text-xs">
+                <div className="flex items-center gap-3 text-xs">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => openSkillsModal(member)}
+                    className="h-8 text-xs font-semibold px-3 border-border hover:border-primary/50 text-slate-200"
+                  >
+                    Skills & Mastery
+                  </Button>
+
                   {member.isInviteAccepted === false ? (
                     <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-amber-500/10 text-amber-400 border border-amber-500/30">
                       <Clock className="w-3.5 h-3.5" />
@@ -1276,6 +1437,215 @@ export default function SettingsPage() {
             </div>
           </div>
         </div>
+      </Modal>
+
+      {/* Modal: Dynamic Technician Skills & Appliance Mastery */}
+      <Modal
+        isOpen={isSkillsModalOpen}
+        onClose={() => setIsSkillsModalOpen(false)}
+        title={`Technician Skills & Mastery — ${activeMemberForSkills?.name || 'Staff'}`}
+        description="Configure appliance specialties, trade skills, and industry certifications. Elijah AI matches these skills directly during automated and triage dispatch."
+        maxWidth="xl"
+      >
+        <form onSubmit={handleSaveSkills} className="space-y-5">
+          {/* Experience / Seniority Level */}
+          <div>
+            <label className="text-xs font-bold text-slate-300 uppercase tracking-wider block mb-1.5">
+              Experience & Seniority Tier
+            </label>
+            <div className="grid grid-cols-3 gap-2">
+              <button
+                type="button"
+                onClick={() => setMemberExpLevel('APPRENTICE')}
+                className={`p-2.5 rounded-xl border text-xs font-bold transition-all text-left flex flex-col justify-between ${
+                  memberExpLevel === 'APPRENTICE'
+                    ? 'bg-primary/20 text-white border-primary shadow-sm'
+                    : 'bg-surface border-border text-slate-400 hover:text-white'
+                }`}
+              >
+                <span>Apprentice</span>
+                <span className="text-[10px] font-normal text-muted mt-0.5">Entry / Maintenance</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setMemberExpLevel('JOURNEYMAN')}
+                className={`p-2.5 rounded-xl border text-xs font-bold transition-all text-left flex flex-col justify-between ${
+                  memberExpLevel === 'JOURNEYMAN'
+                    ? 'bg-primary/20 text-white border-primary shadow-sm'
+                    : 'bg-surface border-border text-slate-400 hover:text-white'
+                }`}
+              >
+                <span>Journeyman</span>
+                <span className="text-[10px] font-normal text-muted mt-0.5">Standard Diagnostics</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setMemberExpLevel('MASTER_SPECIALIST')}
+                className={`p-2.5 rounded-xl border text-xs font-bold transition-all text-left flex flex-col justify-between ${
+                  memberExpLevel === 'MASTER_SPECIALIST'
+                    ? 'bg-amber-500/20 text-amber-300 border-amber-500 shadow-sm'
+                    : 'bg-surface border-border text-slate-400 hover:text-white'
+                }`}
+              >
+                <span>⭐ Master Specialist</span>
+                <span className="text-[10px] font-normal text-muted mt-0.5">Lead / Inverters / Complex</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Trade Skills & Appliance Types */}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
+              <label className="text-xs font-bold text-slate-300 uppercase tracking-wider">
+                Appliance & Trade Skills ({memberSkills.length})
+              </label>
+              <span className="text-[11px] text-muted">Click to toggle or type custom below</span>
+            </div>
+
+            {/* Quick Preset Pills */}
+            <div className="flex flex-wrap gap-1.5 p-3 rounded-xl bg-surface border border-border">
+              {PRESET_SKILLS.map((skill) => {
+                const isSelected = memberSkills.includes(skill);
+                return (
+                  <button
+                    key={skill}
+                    type="button"
+                    onClick={() => handleToggleSkill(skill)}
+                    className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-all flex items-center gap-1 ${
+                      isSelected
+                        ? 'bg-primary text-white border border-primary shadow-sm'
+                        : 'bg-surface-elevated text-slate-400 border border-border/80 hover:text-white hover:border-slate-500'
+                    }`}
+                  >
+                    <span>{isSelected ? '✓' : '+'}</span>
+                    <span>{skill}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Dynamic Custom Skill Input */}
+            <div className="flex items-center gap-2 pt-1">
+              <Input
+                placeholder="Type custom skill (e.g. Geothermal, Generac Generators, VRF, Ice Machines)..."
+                value={customSkillInput}
+                onChange={(e) => setCustomSkillInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    handleAddCustomSkill();
+                  }
+                }}
+                className="text-xs"
+              />
+              <Button
+                type="button"
+                variant="outline"
+                onClick={handleAddCustomSkill}
+                disabled={!customSkillInput.trim()}
+                className="shrink-0 text-xs font-semibold"
+              >
+                + Add Skill
+              </Button>
+            </div>
+
+            {/* Selected Active Skills Tags */}
+            {memberSkills.length > 0 && (
+              <div className="pt-1">
+                <span className="text-[10px] font-bold text-muted uppercase tracking-wider block mb-1">
+                  Active Assigned Skills:
+                </span>
+                <div className="flex flex-wrap gap-1.5">
+                  {memberSkills.map((s) => (
+                    <span
+                      key={s}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold bg-primary/20 text-accent border border-primary/30"
+                    >
+                      <span>⚡ {s}</span>
+                      <button
+                        type="button"
+                        onClick={() => handleToggleSkill(s)}
+                        className="text-accent/60 hover:text-white font-bold ml-0.5"
+                      >
+                        ×
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Certifications & Licenses */}
+          <div className="space-y-2 pt-3 border-t border-border">
+            <div className="flex items-center justify-between">
+              <label className="text-xs font-bold text-slate-300 uppercase tracking-wider">
+                Certifications & Licenses ({memberCerts.length})
+              </label>
+              <span className="text-[11px] text-muted">Legal / compliance gating</span>
+            </div>
+
+            <div className="flex flex-wrap gap-1.5 p-3 rounded-xl bg-surface border border-border">
+              {PRESET_CERTIFICATIONS.map((cert) => {
+                const isSelected = memberCerts.includes(cert);
+                return (
+                  <button
+                    key={cert}
+                    type="button"
+                    onClick={() => handleToggleCert(cert)}
+                    className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-all flex items-center gap-1 ${
+                      isSelected
+                        ? 'bg-emerald-600 text-white border border-emerald-500 shadow-sm'
+                        : 'bg-surface-elevated text-slate-400 border border-border/80 hover:text-white hover:border-slate-500'
+                    }`}
+                  >
+                    <span>{isSelected ? '✓' : '+'}</span>
+                    <span>{cert}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="flex items-center gap-2 pt-1">
+              <Input
+                placeholder="Type custom license / certification (e.g. Master HVAC CR-39)..."
+                value={customCertInput}
+                onChange={(e) => setCustomCertInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    handleAddCustomCert();
+                  }
+                }}
+                className="text-xs"
+              />
+              <Button
+                type="button"
+                variant="outline"
+                onClick={handleAddCustomCert}
+                disabled={!customCertInput.trim()}
+                className="shrink-0 text-xs font-semibold"
+              >
+                + Add Cert
+              </Button>
+            </div>
+          </div>
+
+          {/* Actions */}
+          <div className="flex items-center justify-end gap-3 pt-4 border-t border-border">
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => setIsSkillsModalOpen(false)}
+              disabled={isSavingSkills}
+            >
+              Cancel
+            </Button>
+            <Button type="submit" isLoading={isSavingSkills}>
+              Save Technician Profile
+            </Button>
+          </div>
+        </form>
       </Modal>
     </div>
   );
