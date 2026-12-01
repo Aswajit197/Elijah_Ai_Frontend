@@ -150,8 +150,8 @@ export default function BrandedCustomerBookingPage() {
     }
   };
 
-  const displayName = company?.name || 'Desert Air HVAC & Plumbing';
-  const displayPhone = company?.phone || '(480) 555-0199';
+  const displayName = company?.name || 'Service Operations';
+  const displayPhone = company?.phone || '';
   const displayTrade = company?.tradeType || 'HVAC';
 
   return (

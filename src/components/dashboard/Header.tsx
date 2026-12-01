@@ -52,11 +52,13 @@ export function Header({ onMenuClick }: HeaderProps) {
           <div>
             <div className="flex items-center gap-2">
               <span className="text-sm font-semibold text-white tracking-tight">
-                {user?.tenantName || 'Desert Air HVAC & Plumbing'}
+                {user?.tenantName || 'Company Workspace'}
               </span>
-              <span className="hidden md:inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] bg-surface-card border border-border text-slate-300 font-mono">
-                {user?.tenantSlug || 'desert-air'}
-              </span>
+              {user?.tenantSlug && (
+                <span className="hidden md:inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] bg-surface-card border border-border text-slate-300 font-mono">
+                  {user.tenantSlug}
+                </span>
+              )}
             </div>
             <p className="text-[11px] text-muted hidden sm:block">
               Operations Hub · AI Autonomous Triage

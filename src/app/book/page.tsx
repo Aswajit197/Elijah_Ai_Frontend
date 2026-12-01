@@ -150,8 +150,8 @@ function CustomerBookingContent() {
     }
   };
 
-  const displayName = company?.name || 'Desert Air HVAC & Plumbing';
-  const displayPhone = company?.phone || '(480) 555-0199';
+  const displayName = company?.name || 'Service Operations';
+  const displayPhone = company?.phone || '';
   const displayTrade = company?.tradeType || 'HVAC';
 
   return (
@@ -292,7 +292,7 @@ function CustomerBookingContent() {
             {bookingMode === 'voice' && (
               <div className="space-y-4">
                 <WebCallWidget
-                  companySlug={companySlug || 'vanguard-electric'}
+                  companySlug={companySlug || company?.slug || 'default'}
                   companyName={displayName}
                   tradeType={displayTrade}
                   onCallFinished={async () => {

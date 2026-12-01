@@ -71,16 +71,22 @@ export interface Lead {
 
 export default function LeadsPage() {
   const [leads, setLeads] = useState<Lead[]>([]);
+  const [technicians, setTechnicians] = useState<Array<{ id: string; name: string; role?: { name: string; slug: string } }>>([]);
   const [isLoading, setIsLoading] = useState(true);
 
   // Load live leads from backend
   const loadLeads = async () => {
     setIsLoading(true);
     try {
-      const [jobsData, callsData] = await Promise.all([
+      const [jobsData, callsData, techsData] = await Promise.all([
         apiRequest<any[]>('/jobs').catch(() => []),
         apiRequest<any[]>('/jobs/voice-calls').catch(() => []),
+        apiRequest<any[]>('/jobs/technicians').catch(() => []),
       ]);
+
+      if (Array.isArray(techsData)) {
+        setTechnicians(techsData);
+      }
 
       const mappedLeads: Lead[] = [];
 
@@ -104,7 +110,7 @@ export default function LeadsPage() {
             source: 'Website',
             urgency: job.priority === 'EMERGENCY' ? 'Emergency' : job.priority === 'HIGH' ? 'Same day' : 'Flexible',
             type: job.customer?.customerType === 'COMMERCIAL' ? 'Commercial' : 'Residential',
-            serviceArea: job.customer?.city ? `Valid (${job.customer.city})` : 'Valid (Phoenix)',
+            serviceArea: job.customer?.city ? `Valid (${job.customer.city})` : 'In-Network Service Area',
             isValidArea: true,
             status:
               job.status === 'COMPLETED'
@@ -163,7 +169,7 @@ export default function LeadsPage() {
                 source: 'Missed call',
                 urgency: 'Flexible',
                 type: 'Residential',
-                serviceArea: 'Valid (Phoenix)',
+                serviceArea: 'In-Network Service Area',
                 isValidArea: true,
                 status: 'Qualified',
                 qualificationNote: call.summary,
@@ -200,8 +206,8 @@ export default function LeadsPage() {
 
   // Quick Book & Dispatch Modal State
   const [bookingLead, setBookingLead] = useState<Lead | null>(null);
-  const [bookingTech, setBookingTech] = useState('Aswajit Mohapatra (Senior Field Tech)');
-  const [bookingDate, setBookingDate] = useState('2026-11-18');
+  const [bookingTech, setBookingTech] = useState('');
+  const [bookingDate, setBookingDate] = useState(() => new Date().toISOString().split('T')[0]);
   const [bookingWindow, setBookingWindow] = useState('Afternoon (12:00 PM – 4:00 PM)');
   const [bookingPriority, setBookingPriority] = useState<'EMERGENCY' | 'HIGH' | 'NORMAL'>('NORMAL');
   const [bookingNotes, setBookingNotes] = useState('');
@@ -222,7 +228,7 @@ export default function LeadsPage() {
     trade: 'HVAC' as 'HVAC' | 'Plumbing' | 'Electrical',
     source: 'Missed call' as Lead['source'],
     urgency: 'Same day' as UrgencyType,
-    serviceArea: 'Valid (Henderson)',
+    serviceArea: 'In-Network Service Area',
     address: '',
   });
 
@@ -266,14 +272,8 @@ export default function LeadsPage() {
     setBookingLead(lead);
     setBookingPriority(lead.urgency === 'Emergency' ? 'EMERGENCY' : 'NORMAL');
     setBookingNotes(`Issue reported: ${lead.service}. ${lead.qualificationNote}`);
-    // Select matching technician based on trade
-    if (lead.trade === 'Plumbing') {
-      setBookingTech('Mike Rodriguez (Master Plumber & Electrician)');
-    } else if (lead.trade === 'Electrical') {
-      setBookingTech('Mike Rodriguez (Master Plumber & Electrician)');
-    } else {
-      setBookingTech('Aswajit Mohapatra (Senior Field Tech)');
-    }
+    const firstTech = technicians.find((t) => t.role?.slug === 'technician') || technicians[0];
+    setBookingTech(firstTech?.name || '');
   };
 
   // Confirm Booking and convert to Work Order
@@ -342,7 +342,7 @@ export default function LeadsPage() {
       trade: 'HVAC',
       source: 'Missed call',
       urgency: 'Same day',
-      serviceArea: 'Valid (Henderson)',
+      serviceArea: 'In-Network Service Area',
       address: '',
     });
   };
@@ -1010,17 +1010,18 @@ export default function LeadsPage() {
               <select
                 value={bookingTech}
                 onChange={(e) => setBookingTech(e.target.value)}
+                required
                 className="w-full px-3 py-2 rounded-xl bg-background border border-border text-white text-xs focus:outline-none focus:border-primary font-medium"
               >
-                <option value="Aswajit Mohapatra (Senior Field Tech)">
-                  Aswajit Mohapatra — Senior Field Technician (HVAC / Electrical Certified)
-                </option>
-                <option value="Mike Rodriguez (Master Plumber & Electrician)">
-                  Mike Rodriguez — Master Plumber & Electrician
-                </option>
-                <option value="Robert Martinez (Lead HVAC Diagnostic Tech)">
-                  Robert Martinez — Lead HVAC Diagnostic Technician
-                </option>
+                {technicians.length === 0 ? (
+                  <option value="">No active technicians found</option>
+                ) : (
+                  technicians.map((tech) => (
+                    <option key={tech.id} value={tech.name}>
+                      {tech.name} ({tech.role?.name || 'Technician'})
+                    </option>
+                  ))
+                )}
               </select>
             </div>
 

@@ -40,9 +40,26 @@ export function NeedsAttentionCard({ roleSlug = "owner" }: NeedsAttentionCardPro
 
 				const items: EscalationItem[] = [];
 
-				// 1. Live Job Escalations (Unassigned, Emergency, or Tech Declined)
+				// 1. Live Job Escalations (Tech Declined / No Free Tech, Emergency, or Unassigned)
 				for (const job of jobs || []) {
-					if (!job.technicianId || job.status === "UNSCHEDULED") {
+					if (job.status === "COMPLETED" || job.status === "CANCELLED") {
+						continue;
+					}
+
+					const hasEscalationNote = Boolean(job.notes && job.notes.includes("[ESCALATION]"));
+
+					if (hasEscalationNote) {
+						items.push({
+							id: `job-esc-${job.id}`,
+							urgency: job.priority === "EMERGENCY" ? "CRITICAL" : "HIGH",
+							title: `Technician Declined / No Free Tech: ${job.jobNumber || job.title}`,
+							context: job.notes,
+							recommendedAction: "Manually assign a technician or adjust appointment window on Schedule Board.",
+							tags: ["Escalated", job.priority || "HIGH", "Needs Reassign"],
+							actionHref: `/schedule?jobId=${job.id}`,
+							actionLabel: "Reassign",
+						});
+					} else if (!job.technicianId || job.status === "UNSCHEDULED") {
 						items.push({
 							id: `job-${job.id}`,
 							urgency: job.priority === "EMERGENCY" ? "CRITICAL" : "HIGH",
@@ -52,17 +69,6 @@ export function NeedsAttentionCard({ roleSlug = "owner" }: NeedsAttentionCardPro
 							tags: [job.priority || "Standard", "Dispatch Required"],
 							actionHref: `/schedule?jobId=${job.id}`,
 							actionLabel: "Assign Tech",
-						});
-					} else if (job.notes && job.notes.includes("[ESCALATION]")) {
-						items.push({
-							id: `job-esc-${job.id}`,
-							urgency: "HIGH",
-							title: `Technician Declined: ${job.jobNumber || job.title}`,
-							context: job.notes,
-							recommendedAction: "Reassign to secondary technician or adjust appointment window.",
-							tags: ["Declined", "Reassign"],
-							actionHref: `/schedule?jobId=${job.id}`,
-							actionLabel: "Reassign",
 						});
 					}
 				}

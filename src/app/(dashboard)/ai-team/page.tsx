@@ -566,20 +566,8 @@ export default function AITeamPage() {
         setCheckIns((res as any).data);
       }
       showToast('Autonomous check-in recorded: 85% progress synced to Schedule.');
-    } catch {
-      const sample: TechnicianCheckIn = {
-        id: `ci-${Date.now()}`,
-        serviceRequestId: 'req-sim-1',
-        jobNumber: 'JOB-5001',
-        technicianName: 'Mike Rodriguez',
-        progress: 85,
-        challenges: 'Replaced 45/5 MFD dual capacitor; testing amp draw on compressor.',
-        isHelpNeeded: false,
-        expectedFinishMinutes: 15,
-        createdAt: new Date().toISOString(),
-      };
-      setCheckIns((prev) => [sample, ...prev]);
-      showToast('Autonomous check-in recorded: Daniel Reed reported 85% progress.');
+    } catch (err: any) {
+      showToast(`Failed to record technician check-in: ${err?.message || 'Server error'}`);
     }
   };
 

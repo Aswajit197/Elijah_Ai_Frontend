@@ -57,7 +57,7 @@ const INITIAL_RECIPES: Recipe[] = [
         type: 'text',
         label: 'Send text',
         waitDays: 2,
-        content: "Hi {first}, it's Elijah with Desert Air. Any questions about the estimate for {trade}?",
+        content: "Hi {first}, it's Elijah with {company}. Any questions about the estimate for {trade}?",
       },
       {
         id: 'ue-2',
@@ -71,7 +71,7 @@ const INITIAL_RECIPES: Recipe[] = [
         type: 'email',
         label: 'Send email',
         waitDays: 5,
-        content: 'Your Desert Air options and financing, recapped',
+        content: 'Your {company} options and financing, recapped',
       },
       {
         id: 'ue-4',
@@ -95,7 +95,7 @@ const INITIAL_RECIPES: Recipe[] = [
         type: 'text',
         label: 'Send text',
         waitDays: 0,
-        content: 'Hi {first}, a friendly reminder from Desert Air: invoice {ref} is due.',
+        content: 'Hi {first}, a friendly reminder from {company}: invoice {ref} is due.',
       },
       {
         id: 'pdi-2',
@@ -133,7 +133,7 @@ const INITIAL_RECIPES: Recipe[] = [
         type: 'text',
         label: 'Send text',
         waitDays: 0,
-        content: "Sorry we missed your call! This is Elijah, Desert Air's AI receptionist. How can I help you today?",
+        content: "Sorry we missed your call! This is Elijah, {company}'s AI receptionist. How can I help you today?",
       },
     ],
     stopsWhen: ['Customer replies', 'Booked', 'Opt-outs', 'Complaints', 'Disputes', 'Human takeover'],

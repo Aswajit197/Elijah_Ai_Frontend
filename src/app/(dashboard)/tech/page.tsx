@@ -177,8 +177,8 @@ export default function TechPortalPage() {
     ? new Date(job.scheduledEnd).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
     : '1:30 PM';
 
-  const customerName = job?.customer?.companyName || job?.customer?.name || 'Henderson Medical Clinic';
-  const address = job?.serviceAddress || job?.customer?.address || '840 Sunridge Heights Pkwy, Henderson, NV';
+  const customerName = job?.customer?.companyName || job?.customer?.name || 'Customer';
+  const address = job?.serviceAddress || job?.customer?.address || 'Address on file';
   const gateCode = job?.gateCode || job?.customer?.gateCode || '#3842 (Building C)';
   const phone = job?.customer?.phone || '(702) 555-0144';
 

@@ -30,8 +30,8 @@ function LoginForm() {
   const searchParams = useSearchParams();
   const { login } = useAuth();
 
-  const [email, setEmail] = useState('amohapatra@pods365.com');
-  const [password, setPassword] = useState('password123');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [authPhase, setAuthPhase] = useState<AuthPhase>('idle');
   const [authStepText, setAuthStepText] = useState('Authenticating credentials...');
   const [userName, setUserName] = useState('');
@@ -95,12 +95,13 @@ function LoginForm() {
         setAuthStepText('⚡ Establishing encrypted tenant tunnel...');
       }, 450);
 
+      const requestedCompany = searchParams.get('company')?.trim();
       const result = await apiRequest<{ token: string; user: CompanyUser }>('/auth/login', {
         method: 'POST',
         body: JSON.stringify({
           email: targetEmail.toLowerCase().trim(),
           password: targetPass,
-          tenantSlug: 'vanguard-electric',
+          ...(requestedCompany ? { tenantSlug: requestedCompany } : {}),
         }),
       });
 
@@ -353,104 +354,31 @@ function LoginForm() {
               </div>
             )}
 
-            {/* Quick Demo Role Switcher */}
+            {/* Customer Self-Service Booking Portal Link */}
             {authPhase === 'idle' && !showForgotPassword && (
-              <div className="mt-5 pt-4 border-t border-border/60 space-y-2">
-                <div className="flex items-center justify-between text-[10px] text-muted font-semibold uppercase tracking-wider">
-                  <span className="flex items-center gap-1.5">
-                    <Sparkles className="w-3 h-3 text-ai" />
-                    <span>Demo Role Switcher</span>
-                  </span>
-                  <span className="text-[9px] text-slate-500">1-Click Credentials</span>
-                </div>
-
-                <div className="grid grid-cols-3 gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setEmail('amohapatra@pods365.com');
-                      setPassword('password123');
-                      setError(null);
-                    }}
-                    className={`p-2 rounded-xl border text-left transition-all ${
-                      email === 'amohapatra@pods365.com'
-                        ? 'bg-primary/20 border-primary text-white shadow-sm ring-1 ring-primary/40'
-                        : 'bg-surface-elevated/70 border-border/80 hover:border-border-hover text-slate-300 hover:text-white'
-                    }`}
-                  >
-                    <div className="text-xs font-bold flex items-center gap-1">
-                      <span>👑</span>
-                      <span className="truncate">Owner</span>
+              <div className="mt-5 pt-4 border-t border-border/60">
+                <Link
+                  href="/book"
+                  className="group flex items-center justify-between p-2.5 rounded-xl bg-gradient-to-r from-ai/10 via-primary/10 to-surface-elevated/90 border border-ai/30 hover:border-ai/60 text-white transition-all shadow-sm hover:shadow-md"
+                >
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-7 h-7 rounded-lg bg-ai/20 text-ai flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
+                      <Calendar className="w-4 h-4" />
                     </div>
-                    <p className="text-[9px] text-muted truncate mt-0.5 font-mono">amohapatra</p>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setEmail('tekchand@pods365.com');
-                      setPassword('password123');
-                      setError(null);
-                    }}
-                    className={`p-2 rounded-xl border text-left transition-all ${
-                      email === 'tekchand@pods365.com'
-                        ? 'bg-primary/20 border-primary text-white shadow-sm ring-1 ring-primary/40'
-                        : 'bg-surface-elevated/70 border-border/80 hover:border-border-hover text-slate-300 hover:text-white'
-                    }`}
-                  >
-                    <div className="text-xs font-bold flex items-center gap-1">
-                      <span>⚡</span>
-                      <span className="truncate">Dispatcher</span>
-                    </div>
-                    <p className="text-[9px] text-muted truncate mt-0.5 font-mono">tekchand</p>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setEmail('aswajit.cool123@pods365.com');
-                      setPassword('password123');
-                      setError(null);
-                    }}
-                    className={`p-2 rounded-xl border text-left transition-all ${
-                      email === 'aswajit.cool123@pods365.com'
-                        ? 'bg-primary/20 border-primary text-white shadow-sm ring-1 ring-primary/40'
-                        : 'bg-surface-elevated/70 border-border/80 hover:border-border-hover text-slate-300 hover:text-white'
-                    }`}
-                  >
-                    <div className="text-xs font-bold flex items-center gap-1">
-                      <span>🔧</span>
-                      <span className="truncate">Technician</span>
-                    </div>
-                    <p className="text-[9px] text-muted truncate mt-0.5 font-mono">aswajit</p>
-                  </button>
-                </div>
-
-                {/* 1-Click Customer Online Booking Portal for Demo */}
-                <div className="pt-2">
-                  <Link
-                    href="/book/vanguard-electric"
-                    className="group flex items-center justify-between p-2.5 rounded-xl bg-gradient-to-r from-ai/10 via-primary/10 to-surface-elevated/90 border border-ai/30 hover:border-ai/60 text-white transition-all shadow-sm hover:shadow-md"
-                  >
-                    <div className="flex items-center gap-2.5">
-                      <div className="w-7 h-7 rounded-lg bg-ai/20 text-ai flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
-                        <Calendar className="w-4 h-4" />
+                    <div className="text-left">
+                      <div className="text-xs font-bold flex items-center gap-1.5 text-white">
+                        <span>Customer Booking Portal</span>
+                        <span className="text-[10px] font-medium text-ai font-mono px-1.5 py-0.2 rounded bg-ai/10 border border-ai/20">
+                          /book
+                        </span>
                       </div>
-                      <div className="text-left">
-                        <div className="text-xs font-bold flex items-center gap-1.5 text-white">
-                          <span>Book Service Demo</span>
-                          <span className="text-[10px] font-medium text-ai font-mono px-1.5 py-0.2 rounded bg-ai/10 border border-ai/20">
-                            /book
-                          </span>
-                        </div>
-                        <p className="text-[10px] text-slate-400">
-                          Experience 24/7 AI Voice & Online Booking →
-                        </p>
-                      </div>
+                      <p className="text-[10px] text-slate-400">
+                        24/7 AI Voice & Online Service Scheduling →
+                      </p>
                     </div>
-                    <ArrowUpRight className="w-4 h-4 text-ai group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" />
-                  </Link>
-                </div>
+                  </div>
+                  <ArrowUpRight className="w-4 h-4 text-ai group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" />
+                </Link>
               </div>
             )}
 

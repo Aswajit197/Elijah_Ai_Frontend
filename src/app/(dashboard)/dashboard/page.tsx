@@ -127,9 +127,10 @@ export default function DashboardPage() {
   // Derived real metrics (No dummy data)
   const totalJobsCount = jobs.length;
   const activeJobs = jobs.filter((j) => ['SCHEDULED', 'DISPATCHED', 'EN_ROUTE', 'ON_SITE'].includes(j.status));
-  const unassignedJobs = jobs.filter((j) => !j.technician || !j.technician.id || j.status === 'UNSCHEDULED');
+  const openJobs = jobs.filter((j) => j.status !== 'COMPLETED' && j.status !== 'CANCELLED');
+  const unassignedJobs = openJobs.filter((j) => !j.technician || !j.technician.id || j.status === 'UNSCHEDULED');
   const completedJobs = jobs.filter((j) => j.status === 'COMPLETED');
-  const emergencyJobs = jobs.filter((j) => j.priority === 'EMERGENCY' && j.status !== 'COMPLETED');
+  const emergencyJobs = openJobs.filter((j) => j.priority === 'EMERGENCY');
   const fieldTechnicians = technicians.filter((t) => t.role?.slug === 'technician');
 
   // Human-in-the-Loop Escalations (Real triggers only)
@@ -144,9 +145,28 @@ export default function DashboardPage() {
   }
 
   const escalations: Escalation[] = [];
+  const escalatedJobIds = new Set<string>();
 
-  // 1. Unassigned jobs require dispatch assignment
+  // 1. Tech Declined / No Free Tech Escalations (highest triage clarity)
+  for (const job of openJobs) {
+    if (job.notes && job.notes.includes('[ESCALATION]')) {
+      escalatedJobIds.add(job.id);
+      escalations.push({
+        id: `declined-${job.id}`,
+        type: 'declined',
+        title: `Technician Declined / No Free Tech: ${job.jobNumber || job.title}`,
+        context: job.notes,
+        urgency: job.priority === 'EMERGENCY' ? 'CRITICAL' : 'HIGH',
+        actionLabel: 'Reassign Lane',
+        actionHref: `/schedule?jobId=${job.id}&jobNumber=${job.jobNumber || ''}`,
+      });
+    }
+  }
+
+  // 2. Unassigned jobs require dispatch assignment
   for (const job of unassignedJobs) {
+    if (escalatedJobIds.has(job.id)) continue;
+    escalatedJobIds.add(job.id);
     escalations.push({
       id: `unassigned-${job.id}`,
       type: 'unassigned',
@@ -158,9 +178,9 @@ export default function DashboardPage() {
     });
   }
 
-  // 2. Emergency work orders needing immediate attention
+  // 3. Emergency work orders needing immediate attention
   for (const job of emergencyJobs) {
-    if (!escalations.some((e) => e.id === `unassigned-${job.id}`)) {
+    if (!escalatedJobIds.has(job.id)) {
       escalations.push({
         id: `emergency-${job.id}`,
         type: 'emergency',
@@ -168,21 +188,6 @@ export default function DashboardPage() {
         context: `${job.reportedIssue} — Tech: ${job.technician?.name || 'Unassigned'} (${job.serviceAddress})`,
         urgency: 'CRITICAL',
         actionLabel: 'View Schedule',
-        actionHref: `/schedule?jobId=${job.id}&jobNumber=${job.jobNumber || ''}`,
-      });
-    }
-  }
-
-  // 3. Tech Declined Jobs
-  for (const job of jobs) {
-    if (job.notes && job.notes.includes('[ESCALATION]')) {
-      escalations.push({
-        id: `declined-${job.id}`,
-        type: 'declined',
-        title: `Technician Declined Job: ${job.jobNumber || job.title}`,
-        context: job.notes,
-        urgency: 'HIGH',
-        actionLabel: 'Reassign Lane',
         actionHref: `/schedule?jobId=${job.id}&jobNumber=${job.jobNumber || ''}`,
       });
     }
@@ -204,9 +209,10 @@ export default function DashboardPage() {
   }
 
   // Booking Link URL
+  const slugPath = user?.tenantSlug ? `/book/${user.tenantSlug}` : '/book';
   const bookingUrl = typeof window !== 'undefined'
-    ? `${window.location.origin}/book/${user?.tenantSlug || 'vanguard-electric'}`
-    : `https://elijahai.pashupatashastra.in/book/${user?.tenantSlug || 'vanguard-electric'}`;
+    ? `${window.location.origin}${slugPath}`
+    : `https://elijahai.pashupatashastra.in${slugPath}`;
 
   const handleCopyLink = () => {
     if (navigator?.clipboard) {
@@ -243,7 +249,7 @@ export default function DashboardPage() {
             </span>
           </div>
           <p className="text-xs sm:text-sm text-muted mt-1 flex items-center gap-2">
-            <span>{user?.tenantName || 'Vanguard Electric & Power'}</span>
+            <span>{user?.tenantName || 'Service Operations'}</span>
             <span className="text-subtle">·</span>
             <span className="flex items-center gap-1.5 text-emerald-400 font-medium">
               <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />

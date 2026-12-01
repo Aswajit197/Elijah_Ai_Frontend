@@ -577,7 +577,7 @@ export default function SettingsPage() {
 
         <div className="flex items-center gap-2">
           <span className="px-3.5 py-1.5 rounded-xl bg-surface-card border border-border text-xs font-mono text-slate-300">
-            Tenant: <strong className="text-accent">{user?.tenantSlug || 'vanguard-electric'}</strong>
+            Tenant: <strong className="text-accent">{user?.tenantSlug || 'company'}</strong>
           </span>
         </div>
       </div>
@@ -597,7 +597,7 @@ export default function SettingsPage() {
                 Organization Name
               </span>
               <span className="text-lg font-bold text-white">
-                {user?.tenantName || 'Vanguard Electric & Power'}
+                {user?.tenantName || 'Service Company'}
               </span>
             </div>
 
@@ -606,16 +606,18 @@ export default function SettingsPage() {
                 Tenant Identifier / Subdomain Slug
               </span>
               <span className="inline-block text-accent font-mono font-bold bg-surface-elevated px-3 py-1 rounded-xl border border-border text-xs">
-                {user?.tenantSlug || 'vanguard-electric'}
+                {user?.tenantSlug || '—'}
               </span>
             </div>
 
             <div>
               <span className="text-xs font-bold text-slate-400 uppercase tracking-wider block mb-1">
-                Primary Service Region
+                Configured Service Areas
               </span>
               <span className="text-sm font-semibold text-slate-200">
-                Phoenix & Scottsdale Metropolitan Area, AZ
+                {serviceAreas.length > 0
+                  ? serviceAreas.map((a) => a.name).join(', ')
+                  : 'Configured in Service Areas'}
               </span>
             </div>
           </div>
@@ -873,7 +875,7 @@ export default function SettingsPage() {
           <div className="p-4 rounded-2xl bg-surface-elevated/60 border border-border space-y-1">
             <span className="text-slate-400 text-xs block">Configured Zones</span>
             <div className="text-2xl font-black text-white">
-              {serviceAreas.length > 0 ? serviceAreas.length : 4}
+              {serviceAreas.length}
             </div>
             <span className="text-[11px] text-muted">Active dispatch regions</span>
           </div>
@@ -881,48 +883,46 @@ export default function SettingsPage() {
           <div className="p-4 rounded-2xl bg-surface-elevated/60 border border-border space-y-1">
             <span className="text-slate-400 text-xs block">Total Covered ZIP Codes</span>
             <div className="text-2xl font-black text-emerald-400">
-              {serviceAreas.length > 0
-                ? Array.from(new Set(serviceAreas.flatMap((a) => a.zipCodes || []))).length
-                : 36}
+              {Array.from(new Set(serviceAreas.flatMap((a) => a.zipCodes || []))).length}
             </div>
             <span className="text-[11px] text-emerald-400/80">In-network postal codes</span>
           </div>
 
           <div className="p-4 rounded-2xl bg-surface-elevated/60 border border-border space-y-1">
             <span className="text-slate-400 text-xs block">Primary Region</span>
-            <div className="text-base font-bold text-white pt-1">Phoenix Metro, AZ</div>
-            <span className="text-[11px] text-slate-400">Valley-wide technician routing</span>
+            <div className="text-base font-bold text-white pt-1 truncate">
+              {serviceAreas[0]?.name || 'Not configured'}
+            </div>
+            <span className="text-[11px] text-slate-400">Managed in Service Areas</span>
           </div>
 
           <div className="p-4 rounded-2xl bg-surface-elevated/60 border border-border space-y-1">
             <span className="text-slate-400 text-xs block">Out-of-Zone Guardrail</span>
-            <div className="text-base font-bold text-amber-400 pt-1">$45 Travel Surcharge</div>
-            <span className="text-[11px] text-slate-400">Automated AI policy check</span>
+            <div className="text-base font-bold text-amber-400 pt-1">Zone Policy Active</div>
+            <span className="text-[11px] text-slate-400">Automated AI ZIP verification</span>
           </div>
         </div>
 
         {/* Preview of Configured Areas */}
         <div className="pt-2 flex flex-wrap items-center gap-2">
-          {(serviceAreas.length > 0
-            ? serviceAreas
-            : [
-                { id: '1', name: 'East Valley (Scottsdale / Tempe)', zipCodes: ['85250', '85251', '85254', '85258', '85281'] },
-                { id: '2', name: 'Central Phoenix Core', zipCodes: ['85001', '85004', '85012', '85016', '85018'] },
-                { id: '3', name: 'West Valley (Glendale / Peoria)', zipCodes: ['85301', '85302', '85308', '85345'] },
-                { id: '4', name: 'Southeast Valley (Mesa / Chandler)', zipCodes: ['85201', '85202', '85224', '85233'] },
-              ]
-          ).map((area) => (
-            <div
-              key={area.id}
-              className="px-3 py-1.5 rounded-xl bg-surface border border-border text-xs flex items-center gap-2"
-            >
-              <MapPin className="w-3.5 h-3.5 text-blue-400" />
-              <span className="font-semibold text-white">{area.name}</span>
-              <span className="text-[10px] font-mono px-1.5 py-0.2 rounded bg-surface-elevated text-slate-400 border border-border">
-                {area.zipCodes?.length || 0} ZIPs
-              </span>
-            </div>
-          ))}
+          {serviceAreas.length === 0 ? (
+            <p className="text-xs text-muted">
+              No custom service areas configured yet. Open Service Areas to define covered ZIP codes.
+            </p>
+          ) : (
+            serviceAreas.map((area) => (
+              <div
+                key={area.id}
+                className="px-3 py-1.5 rounded-xl bg-surface border border-border text-xs flex items-center gap-2"
+              >
+                <MapPin className="w-3.5 h-3.5 text-blue-400" />
+                <span className="font-semibold text-white">{area.name}</span>
+                <span className="text-[10px] font-mono px-1.5 py-0.2 rounded bg-surface-elevated text-slate-400 border border-border">
+                  {area.zipCodes?.length || 0} ZIPs
+                </span>
+              </div>
+            ))
+          )}
         </div>
       </div>
 
@@ -944,7 +944,7 @@ export default function SettingsPage() {
           </div>
 
           <a
-            href={`/book/${user?.tenantSlug || 'vanguard-electric'}`}
+            href={user?.tenantSlug ? `/book/${user.tenantSlug}` : '/book'}
             target="_blank"
             rel="noreferrer"
             className="px-4 py-2.5 rounded-xl bg-primary hover:bg-primary-hover text-white text-xs font-bold flex items-center gap-2 shadow-lg shadow-primary-glow transition-all shrink-0"
@@ -977,8 +977,8 @@ export default function SettingsPage() {
                 readOnly
                 value={
                   typeof window !== 'undefined'
-                    ? `${window.location.origin}/book/${user?.tenantSlug || 'vanguard-electric'}`
-                    : `http://localhost:3000/book/${user?.tenantSlug || 'vanguard-electric'}`
+                    ? `${window.location.origin}${user?.tenantSlug ? `/book/${user.tenantSlug}` : '/book'}`
+                    : `https://elijahai.pashupatashastra.in${user?.tenantSlug ? `/book/${user.tenantSlug}` : '/book'}`
                 }
                 className="w-full px-3.5 py-2.5 bg-surface border border-border rounded-xl text-xs text-sky-300 font-mono select-all focus:outline-none"
               />
@@ -988,10 +988,11 @@ export default function SettingsPage() {
                 variant="outline"
                 className="shrink-0 text-xs font-bold gap-1.5 h-10 px-3.5"
                 onClick={() => {
+                  const path = user?.tenantSlug ? `/book/${user.tenantSlug}` : '/book';
                   const url =
                     typeof window !== 'undefined'
-                      ? `${window.location.origin}/book/${user?.tenantSlug || 'vanguard-electric'}`
-                      : `http://localhost:3000/book/${user?.tenantSlug || 'vanguard-electric'}`;
+                      ? `${window.location.origin}${path}`
+                      : `https://elijahai.pashupatashastra.in${path}`;
                   navigator.clipboard.writeText(url);
                   setCopiedBookingUrl(true);
                   setTimeout(() => setCopiedBookingUrl(false), 2000);
@@ -1032,7 +1033,7 @@ export default function SettingsPage() {
               <input
                 type="text"
                 readOnly
-                value={`<a href="${typeof window !== 'undefined' ? window.location.origin : 'http://localhost:3000'}/book/${user?.tenantSlug || 'vanguard-electric'}" target="_blank" style="display:inline-block;background:#4F46E5;color:#fff;padding:12px 24px;border-radius:10px;text-decoration:none;font-weight:bold;">Book Service Online →</a>`}
+                value={`<a href="${typeof window !== 'undefined' ? window.location.origin : 'https://elijahai.pashupatashastra.in'}${user?.tenantSlug ? `/book/${user.tenantSlug}` : '/book'}" target="_blank" style="display:inline-block;background:#4F46E5;color:#fff;padding:12px 24px;border-radius:10px;text-decoration:none;font-weight:bold;">Book Service Online →</a>`}
                 className="w-full px-3.5 py-2.5 bg-surface border border-border rounded-xl text-xs text-slate-300 font-mono select-all focus:outline-none"
               />
               <Button
@@ -1041,7 +1042,7 @@ export default function SettingsPage() {
                 variant="outline"
                 className="shrink-0 text-xs font-bold gap-1.5 h-10 px-3.5"
                 onClick={() => {
-                  const code = `<a href="${typeof window !== 'undefined' ? window.location.origin : 'http://localhost:3000'}/book/${user?.tenantSlug || 'vanguard-electric'}" target="_blank" style="display:inline-block;background:#4F46E5;color:#fff;padding:12px 24px;border-radius:10px;text-decoration:none;font-weight:bold;">Book Service Online →</a>`;
+                  const code = `<a href="${typeof window !== 'undefined' ? window.location.origin : 'https://elijahai.pashupatashastra.in'}${user?.tenantSlug ? `/book/${user.tenantSlug}` : '/book'}" target="_blank" style="display:inline-block;background:#4F46E5;color:#fff;padding:12px 24px;border-radius:10px;text-decoration:none;font-weight:bold;">Book Service Online →</a>`;
                   navigator.clipboard.writeText(code);
                   setCopiedEmbedCode(true);
                   setTimeout(() => setCopiedEmbedCode(false), 2000);
@@ -1093,13 +1094,13 @@ export default function SettingsPage() {
               )}
               <div className="text-xs space-y-1 min-w-0">
                 <p className="font-bold text-white truncate text-sm">
-                  {user?.tenantName || 'Vanguard Electric & Power'}
+                  {user?.tenantName || 'Service Company'}
                 </p>
                 <p className="text-xs text-emerald-400 font-semibold flex items-center gap-1">
                   <span>●</span> Scan to Book Service
                 </p>
                 <p className="text-xs font-mono text-slate-400 truncate">
-                  /book/{user?.tenantSlug || 'vanguard-electric'}
+                  {user?.tenantSlug ? `/book/${user.tenantSlug}` : '/book'}
                 </p>
               </div>
             </div>
@@ -1458,7 +1459,9 @@ export default function SettingsPage() {
                 SCAN WITH CAMERA TO BOOK REPAIR
               </p>
               <p className="text-[10px] text-slate-500 font-mono mt-0.5">
-                {typeof window !== 'undefined' ? `${window.location.origin}/book/${user?.tenantSlug || 'desert-air'}` : `http://localhost:3000/book/${user?.tenantSlug || 'desert-air'}`}
+                {typeof window !== 'undefined'
+                  ? `${window.location.origin}${user?.tenantSlug ? `/book/${user.tenantSlug}` : '/book'}`
+                  : `https://elijahai.pashupatashastra.in${user?.tenantSlug ? `/book/${user.tenantSlug}` : '/book'}`}
               </p>
             </div>
 
