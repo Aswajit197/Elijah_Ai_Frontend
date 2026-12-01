@@ -391,11 +391,11 @@ export default function SettingsPage() {
 
   // Generate high-resolution QR code for company booking URL
   useEffect(() => {
-    const slug = user?.tenantSlug || 'desert-air';
+    const path = user?.tenantSlug ? `/book/${user.tenantSlug}` : '/book';
     const bookingUrl =
       typeof window !== 'undefined'
-        ? `${window.location.origin}/book/${slug}`
-        : `http://localhost:3000/book/${slug}`;
+        ? `${window.location.origin}${path}`
+        : `https://elijahai.pashupatashastra.in${path}`;
 
     QRCode.toDataURL(bookingUrl, {
       width: 500,
@@ -423,10 +423,11 @@ export default function SettingsPage() {
     const printWindow = window.open('', '_blank');
     if (!printWindow) return;
     const companyName = user?.tenantName || 'Service Contractor';
+    const path = user?.tenantSlug ? `/book/${user.tenantSlug}` : '/book';
     const bookingUrl =
       typeof window !== 'undefined'
-        ? `${window.location.origin}/book/${user?.tenantSlug || 'desert-air'}`
-        : `http://localhost:3000/book/${user?.tenantSlug || 'desert-air'}`;
+        ? `${window.location.origin}${path}`
+        : `https://elijahai.pashupatashastra.in${path}`;
 
     printWindow.document.write(`
       <!DOCTYPE html>

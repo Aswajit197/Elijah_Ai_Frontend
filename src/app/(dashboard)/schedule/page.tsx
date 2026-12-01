@@ -442,13 +442,11 @@ function ScheduleContent() {
       ) || technicians[0];
 
     // If job was previously assigned to company owner/office staff, default to dedicated field tech
-    const isOwnerOrOffice =
-      job.technician?.email === 'amohapatra@pods365.com' ||
-      !technicians.some(
-        (t) =>
-          t.id === job.technicianId &&
-          (t.role?.slug === 'technician' || t.role?.name?.toLowerCase().includes('tech'))
-      );
+    const isOwnerOrOffice = !technicians.some(
+      (t) =>
+        t.id === job.technicianId &&
+        (t.role?.slug === 'technician' || t.role?.name?.toLowerCase().includes('tech'))
+    );
 
     setAssignedTechId(
       isOwnerOrOffice && preferredTech ? preferredTech.id : (job.technicianId || preferredTech?.id || '')
